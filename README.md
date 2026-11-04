@@ -29,3 +29,9 @@ xdg-open index.html
 | **Save PNG** | Download the current canvas as a PNG |
 
 Drag anywhere on the canvas to draw. Touch is supported.
+
+## Quran Clip Maker
+
+[`quran-clip/`](quran-clip/) holds a separate browser tool for making short Quran recitation videos
+(9:16 for TikTok, Reels and Shorts) with verse captions timed to the recitation. See
+[`quran-clip/README.md`](quran-clip/README.md).
