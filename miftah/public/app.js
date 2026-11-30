@@ -15,11 +15,17 @@
    Days 1–2 train hearing tones (perceptual training with feedback).
    ========================================================================= */
 
-const { course: COURSE, TONES, PAIRS, TRAD } = window.MIFTAH;
+// Which course is active (chosen per account; switching reloads the page).
+const LANG = (() => { try { return localStorage.getItem('miftah:lang') === 'ar' ? 'ar' : 'zh'; } catch { return 'zh'; } })();
+const IS_AR = LANG === 'ar';
+const LA = IS_AR ? 'lang="ar" dir="rtl"' : 'lang="zh-CN"';
+const JOIN = IS_AR ? ' ' : '';
+document.documentElement.classList.toggle('ar', IS_AR);
+const { course: COURSE, TONES, PAIRS, TRAD } = IS_AR ? window.MIFTAH_AR : window.MIFTAH;
 
 // Simplified / Traditional: chosen in onboarding, applied to every displayed character.
 // Item ids stay in simplified form so saved progress works with either script.
-const SCRIPT = (() => { try { return localStorage.getItem('miftah:script') || 'simp'; } catch { return 'simp'; } })();
+const SCRIPT = IS_AR ? 'simp' : (() => { try { return localStorage.getItem('miftah:script') || 'simp'; } catch { return 'simp'; } })();
 const zh = (t) => (SCRIPT === 'trad' ? String(t).replace(/./gu, (c) => TRAD[c] || c) : t);
 if (SCRIPT === 'trad') {
   COURSE.forEach((l) => {
@@ -37,7 +43,36 @@ const ITEMS = Object.fromEntries(COURSE.flatMap((l) => l.items).map((i) => [i.id
 // word lookup by displayed characters, and an example sentence for each word
 const BYHZ = Object.fromEntries(COURSE.flatMap((l) => l.items).filter((i) => i.kind === 'word').map((i) => [i.hz, i]));
 const PUNCT = /^[！？，。!?,.]$/;
-function tokInfo(t, x) { if (BYHZ[t]) return { py: BYHZ[t].py, en: BYHZ[t].en }; if (x && x[t]) return { py: x[t][0], en: x[t][1] }; return null; }
+const AR_DIAC = /[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g;
+const arNorm = (s) => s.replace(AR_DIAC, '').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي');
+function arCands(t) {
+  const out = new Set();
+  const add = (x) => { if (!x) return; out.add(x); if (x.endsWith('ا')) out.add(x.slice(0, -1)); if (x.startsWith('ال') && x !== 'الله') out.add(x.slice(2)); };
+  const w = arNorm(t); add(w);
+  if (/^[وف]/.test(w)) add(w.slice(1));
+  for (const b of [...out]) { if (b === 'لله') add('الله'); else if (b.startsWith('لل') && b.length > 3) add('ا' + b.slice(1)); if (/^[بلك]/.test(b) && b.length > 2) add(b.slice(1)); }
+  for (const b of [...out]) if (b.startsWith('ال') && b !== 'الله') out.add(b.slice(2));
+  return [...out];
+}
+const AR_IDX = new Map();
+if (IS_AR) COURSE.forEach((l) => l.items.filter((i) => i.kind === 'word').forEach((i) => {
+  const k = arNorm(i.hz); if (k.length < 2) return;
+  [k, k.startsWith('ال') && k !== 'الله' ? k.slice(2) : null].forEach((key) => { if (!key) return; if (!AR_IDX.has(key)) AR_IDX.set(key, []); if (!AR_IDX.get(key).includes(i)) AR_IDX.get(key).push(i); });
+}));
+// With ال or tanwin a word is a noun, so prefer the noun reading (عِلْمًا = knowledge, not "he taught").
+const isVerbGloss = (i) => /^(he|she|they|we|I|you) /.test(i.en);
+function arLookup(t) {
+  const hit = arCands(t).find((c) => AR_IDX.has(c)); if (!hit) return null;
+  const opts = AR_IDX.get(hit); if (opts.length === 1) return opts[0];
+  const nounish = /[\u064B-\u064D]/.test(t) || arNorm(t).replace(/^[وفبلك]/, '').startsWith('ال');
+  return opts.find((i) => (nounish ? !isVerbGloss(i) : isVerbGloss(i))) || opts[0];
+}
+function tokInfo(t, x) {
+  if (x && x[t]) return { py: x[t][0], en: x[t][1] };
+  if (BYHZ[t]) return { py: BYHZ[t].py, en: BYHZ[t].en };
+  if (IS_AR) { const i = arLookup(t); if (i) return { py: i.py, en: i.en }; }
+  return null;
+}
 function linePinyin(tokens, x) {
   let out = '';
   tokens.forEach((t) => { if (PUNCT.test(t)) out += t.replace('，', ',').replace('。', '.').replace('？', '?').replace('！', '!'); else { const i = tokInfo(t, x); out += (out ? ' ' : '') + (i ? i.py : ''); } });
@@ -47,9 +82,9 @@ const EXAMPLES = [];
 COURSE.forEach((l) => {
   (l.notes || []).forEach((n) => { if (n[0] === 'ex') EXAMPLES.push({ hz: n[1], py: n[2], en: n[3] }); });
   l.items.forEach((i) => { if (i.kind === 'sentence') EXAMPLES.push({ hz: i.hz, py: i.py, en: i.en }); });
-  if (l.dialogue) l.dialogue.lines.forEach(([, line, en]) => { const tk = line.split(' '); EXAMPLES.push({ hz: tk.join(''), py: linePinyin(tk, l.dialogue.x), en }); });
+  if (l.dialogue) l.dialogue.lines.forEach(([, line, en]) => { const tk = line.split(' '); EXAMPLES.push({ hz: tk.join(JOIN), py: IS_AR ? (l.dialogue.src || '') : linePinyin(tk, l.dialogue.x), en }); });
 });
-const exampleFor = (w) => EXAMPLES.filter((e) => e.hz.includes(w.hz) && e.hz.replace(/[！？，。]/g, '') !== w.hz).sort((a, b) => a.hz.length - b.hz.length)[0] || null;
+const exampleFor = (w) => EXAMPLES.filter((e) => (IS_AR ? e.hz.split(' ').some((t) => arLookup(t) === w) : e.hz.includes(w.hz)) && e.hz.replace(/[！？，。]/g, '') !== w.hz).sort((a, b) => a.hz.length - b.hz.length)[0] || null;
 
 const REVIEW_CAP = 20;   // due words reviewed at the start of a day
 const TEST_DAY_CAP = 24; // words on a test day
@@ -91,8 +126,8 @@ const TONE_OF = {}; 'āēīōūǖ'.split('').forEach((c) => { TONE_OF[c] = 1; })
 function sylTones(py) {
   return (py.toLowerCase().match(/[aeiouüāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]+/g) || []).map((g) => { for (const ch of g) if (TONE_OF[ch]) return TONE_OF[ch]; return 0; });
 }
-const toneRow = (py) => `<div class="tonerow" aria-hidden="true">${sylTones(py).map((t) => (t ? contour(t, 22) : '<i class="neutral"></i>')).join('')}</div>`;
-const pinyin = (py) => `<div class="py">${esc(py)}</div>${toneRow(py)}`;
+const toneRow = (py) => IS_AR ? '' : `<div class="tonerow" aria-hidden="true">${sylTones(py).map((t) => (t ? contour(t, 22) : '<i class="neutral"></i>')).join('')}</div>`;
+const pinyin = (py) => (IS_AR ? (py && py !== '—' ? `<div class="root" dir="rtl">${esc(py)}</div>` : '') : `<div class="py">${esc(py)}</div>${toneRow(py)}`);
 
 
 
@@ -143,6 +178,22 @@ addEventListener('visibilitychange', () => {
 });
 addEventListener('pagehide', () => { if (screen === 'lesson' && S && !S.free) pauseClock(); if (dirty) flush(true); });
 
+// Switch course language. The active language's progress lives at the top level of P;
+// the other language's progress waits in P.byLang until you switch back.
+async function setLanguage(to) {
+  if (P.lang && P.lang !== to) {
+    P.byLang = P.byLang || {};
+    P.byLang[P.lang] = { lesson: P.lesson, items: P.items, days: P.days, session: P.session };
+    const nx = P.byLang[to] || { lesson: 0, items: {}, days: {}, session: null };
+    Object.assign(P, { lesson: nx.lesson, items: nx.items, days: nx.days, session: nx.session });
+    delete P.byLang[to];
+  }
+  P.lang = to; S = null; screen = 'home';
+  save(0);
+  if (to !== LANG) { try { localStorage.setItem('miftah:lang', to); } catch { /* off */ } await flush(); location.reload(); return; }
+  render();
+}
+
 async function loadProgress() {
   let server = null;
   try { server = (await api('GET', '/api/progress')).data; } catch { /* offline */ }
@@ -153,15 +204,16 @@ async function loadProgress() {
   else if (server && server.v === 2) P = { ...blank(), lang: server.lang, days: server.days || {} }; // new course: keep calendar
   else P = blank();
   if (P.session && P.session.date !== dateKey()) { P.session = null; save(0); } // unfinished yesterday: lesson repeats today
+  if (P.lang && P.lang !== LANG) { try { localStorage.setItem('miftah:lang', P.lang); location.reload(); return; } catch { /* off */ } }
   if (P.lang && !P.profile && (P.lesson > 0 || Object.keys(P.items).length)) { P.profile = { goal: null, minutes: 20, script: SCRIPT }; save(0); }
-  if (P.profile && P.profile.script && P.profile.script !== SCRIPT) {
+  if (!IS_AR && P.profile && P.profile.script && P.profile.script !== SCRIPT) {
     try { localStorage.setItem('miftah:script', P.profile.script); location.reload(); } catch { /* off */ }
   }
 }
 
 /* ---------- audio ---------- */
 const synth = 'speechSynthesis' in window ? speechSynthesis : null;
-const zhVoices = () => (synth ? synth.getVoices().filter((v) => /^(zh|cmn)/i.test(v.lang) && !/HK|TW|yue/i.test(v.lang)) : []);
+const zhVoices = () => (synth ? synth.getVoices().filter((v) => (IS_AR ? /^ar/i.test(v.lang) : /^(zh|cmn)/i.test(v.lang) && !/HK|TW|yue/i.test(v.lang))) : []);
 const canHear = () => zhVoices().length > 0;
 if (synth) synth.getVoices();
 // Rotate voices when several exist (talker variability can help tone learning).
@@ -172,9 +224,9 @@ function say(text, vary = false, tapped = false) {
   synth.cancel();
   const slow = tapped && lastSaid.text === text && Date.now() - lastSaid.at < 6000;
   lastSaid = { text, at: Date.now() };
-  const u = new SpeechSynthesisUtterance(text.replace(/[。？！，]/g, ' '));
+  const u = new SpeechSynthesisUtterance(text.replace(/[。？！，]/g, ' ').replace(/ـ/g, ''));
   const vs = zhVoices(); const v = vary && vs.length > 1 && !slow ? pick(vs) : vs[0];
-  u.lang = 'zh-CN'; u.rate = slow ? 0.45 : (P.profile && P.profile.slowAudio ? 0.6 : 0.78); if (v) u.voice = v;
+  u.lang = IS_AR ? 'ar-SA' : 'zh-CN'; u.rate = slow ? 0.45 : (P.profile && P.profile.slowAudio ? 0.6 : 0.78); if (v) u.voice = v;
   synth.speak(u);
 }
 // Wire a play button: first tap normal, repeat tap slow.
@@ -190,8 +242,8 @@ function playDialogue(lines, onLine = () => {}) {
     if (my !== dlgRun || i >= lines.length) { if (my === dlgRun) onLine(-1); return; }
     onLine(i);
     const [sp, text] = lines[i];
-    const u = new SpeechSynthesisUtterance(text.replace(/\s/g, '').replace(/[。？！，]/g, ' '));
-    u.lang = 'zh-CN'; u.rate = dlgPrefs.slow ? 0.5 : 0.8;
+    const u = new SpeechSynthesisUtterance(text.replace(/\s+/g, JOIN).replace(/[。？！，]/g, ' '));
+    u.lang = IS_AR ? 'ar-SA' : 'zh-CN'; u.rate = dlgPrefs.slow ? 0.5 : IS_AR ? 0.75 : 0.8;
     const v = vs.length > 1 ? vs[sp === 'A' ? 0 : 1] : vs[0]; if (v) u.voice = v;
     let doneOnce = false; u.onend = u.onerror = () => { if (doneOnce) return; doneOnce = true; i++; setTimeout(go, 350); };
     synth.speak(u);
@@ -458,17 +510,18 @@ function authView(mode = 'register') {
 
 function chooseView() {
   app.innerHTML = `${header()}<main class="stage"><div class="choose">
-      <button class="lang" disabled aria-label="Arabic, coming soon"><span class="script ar" lang="ar">العربية</span><span class="soon" lang="ar">قريباً</span></button>
+      <button class="lang" id="ar" aria-label="Arabic"><span class="script ar" lang="ar">العربية</span></button>
       <button class="lang" id="zh" aria-label="Chinese"><span class="script han" lang="zh-CN">中文</span></button>
     </div></main>`;
   bindHeader();
-  $('#zh').addEventListener('click', () => { P.lang = 'zh'; save(0); render(); });
+  $('#zh').addEventListener('click', () => setLanguage('zh'));
+  $('#ar').addEventListener('click', () => setLanguage('ar'));
 }
 
 /* ---------- onboarding: goal, daily time, script, level (+ placement check) ---------- */
 let OB = null;
 function onboardView() {
-  OB ||= { step: 0, a: {} };
+  OB ||= { step: IS_AR ? 1 : 0, a: {} };
   const choice = (q, opts, key, cls = '') => `<div class="ob"><h2 class="ob-q">${esc(q)}</h2>
     <div class="ob-opts ${cls}">${opts.map(([v, label, sub]) => `<button class="ob-opt" data-k="${key}" data-v="${esc(v)}">${label}${sub ? `<small>${esc(sub)}</small>` : ''}</button>`).join('')}</div></div>`;
   let body;
@@ -478,10 +531,11 @@ function onboardView() {
   else if (OB.step === 3) body = choice('Your Chinese right now', [['new', 'I’m new to Chinese'], ['some', 'I know some already']], 'level');
   else if (OB.step === 4) return placementView();
   else return placementResult();
-  app.innerHTML = `${header()}<main class="stage">${body}<div class="ob-dots">${[0, 1, 2, 3].map((i) => `<i class="${i <= OB.step ? 'on' : ''}"></i>`).join('')}</div></main>`;
+  app.innerHTML = `${header()}<main class="stage">${body}<div class="ob-dots">${(IS_AR ? [] : [0, 1, 2, 3]).map((i) => `<i class="${i <= OB.step ? 'on' : ''}"></i>`).join('')}</div></main>`;
   bindHeader();
   app.querySelectorAll('.ob-opt').forEach((b) => b.addEventListener('click', () => {
     OB.a[b.dataset.k] = b.dataset.v;
+    if (IS_AR && OB.step === 1) return finishOnboarding(0);
     if (OB.step === 3) { if (OB.a.level === 'new') return finishOnboarding(0); OB.step = 4; OB.quiz = makePlacement(); }
     else OB.step++;
     render();
@@ -504,7 +558,7 @@ function placementView() {
       <div class="opts four tones">${[1, 2, 3, 4].map((t) => `<button class="opt" data-v="${t}" aria-label="Tone ${t}">${contour(t, 44)}</button>`).join('')}</div>`;
   } else {
     body = `<div class="prompt-en">${esc(q.w.en)}</div>
-      <div class="opts">${q.opts.map((o, i) => `<button class="opt h" data-v="${i}"><span lang="zh-CN">${esc(o.hz)}</span><small>${esc(o.py)}</small></button>`).join('')}</div>`;
+      <div class="opts">${q.opts.map((o, i) => `<button class="opt h" data-v="${i}"><span ${LA}>${esc(o.hz)}</span><small>${esc(o.py)}</small></button>`).join('')}</div>`;
   }
   app.innerHTML = `${header()}<main class="stage"><div class="card">${body}</div>
     <div class="ob-dots">${Q.qs.map((_, i) => `<i class="${i <= Q.i ? 'on' : ''}"></i>`).join('')}</div></main>`;
@@ -524,7 +578,7 @@ function placementResult() {
   const start = Q.tone >= 3 ? (Q.word >= 5 ? 4 : 2) : 0;
   app.innerHTML = `${header()}<main class="stage"><div class="card">
       <div class="day">Day 1</div>
-      <div class="home-han" lang="zh-CN">${zh('学')}</div>
+      <div class="home-han" ${LA}>${IS_AR ? 'اقْرَأْ' : zh('学')}</div>
       <div class="ob-start">${esc(COURSE[start].title)}</div>
       <div class="actions"><button class="btn" id="go">Start</button>
       ${start ? '<button class="btn ghost" id="fromzero">Start from the beginning</button>' : ''}</div></div></main>`;
@@ -535,7 +589,7 @@ function placementResult() {
 
 async function finishOnboarding(start) {
   const a = OB ? OB.a : {};
-  P.profile = { goal: a.goal || null, minutes: +(a.minutes || 20), script: a.script || 'simp' };
+  P.profile = { ...(P.profile || {}), goal: a.goal || null, minutes: +(a.minutes || 20), script: IS_AR ? (P.profile && P.profile.script) || 'simp' : a.script || 'simp' };
   if (start > 0) {
     const today = dayNum();
     COURSE.slice(0, start).forEach((l, n) => l.items.forEach((i) => { P.items[i.id] = { b: n < 2 ? 2 : 1, d: today + (n < 2 ? 3 : 1), up: 0, c: 1, w: 0 }; }));
@@ -543,7 +597,7 @@ async function finishOnboarding(start) {
   }
   OB = null; screen = 'home';
   save(0);
-  if (P.profile.script !== SCRIPT) {
+  if (!IS_AR && P.profile.script !== SCRIPT) {
     try { localStorage.setItem('miftah:script', P.profile.script); } catch { /* off */ }
     await flush(); location.reload(); return;
   }
@@ -593,7 +647,7 @@ function homeView() {
   const canMore = done && (rec.lessons || 1) < maxLessons() && P.lesson < COURSE.length + 999;
   const kind = lessonKind(active ? P.session.lesson : P.lesson);
   const hasItems = Object.keys(P.items).some((id) => ITEMS[id]);
-  const glyph = done ? `<div class="home-done">${ICON.check}</div>` : `<div class="home-han${kind === 'test' ? ' test' : ''}" lang="zh-CN">${zh(kind === 'test' ? '考' : '学')}</div>`;
+  const glyph = done ? `<div class="home-done">${ICON.check}</div>` : `<div class="home-han${kind === 'test' ? ' test' : ''}" ${LA}>${IS_AR ? (kind === 'test' ? 'اخْتِبَار' : 'اقْرَأْ') : zh(kind === 'test' ? '考' : '学')}</div>`;
   let main, second = '';
   if (active) main = '<button class="btn" id="go">Continue</button>';
   else if (!done) main = '<button class="btn" id="go">Start</button>';
@@ -636,16 +690,16 @@ function endView() {
 const lessonsDone = () => COURSE.map((l, n) => n).filter((n) => n < P.lesson + (sessionOpen() ? 1 : 0) && COURSE[n].kind !== 'test');
 
 function dialogueHTML(d) {
-  return `<h3 class="ln-h">Dialogue</h3>
+  return `<h3 class="ln-h">${IS_AR ? 'Text' : 'Dialogue'}${d.src ? ` <span class="dl-src">· ${esc(d.src)}</span>` : ''}</h3>
     <div class="dl-bar"><button class="chip-btn" id="dlplay">${ICON.playSm}<span>Play</span></button>
       <button class="chip-btn ${dlgPrefs.slow ? 'on' : ''}" id="dlslow">Slow</button>
-      <button class="chip-btn ${dlgPrefs.py ? 'on' : ''}" id="dlpy">Pinyin</button>
+      ${IS_AR ? '' : `<button class="chip-btn ${dlgPrefs.py ? 'on' : ''}" id="dlpy">Pinyin</button>`}
       <button class="chip-btn ${dlgPrefs.en ? 'on' : ''}" id="dlen">English</button></div>
     <div class="dl ${dlgPrefs.py ? '' : 'no-py'} ${dlgPrefs.en ? '' : 'no-en'}" id="dl">${d.lines.map(([sp, line, en], i) => {
       const tk = line.split(' ');
       return `<div class="dl-line" data-i="${i}"><span class="dl-sp sp-${sp}">${sp}</span>
-        <div class="dl-body"><div class="dl-hz" lang="zh-CN">${tk.map((t) => (PUNCT.test(t) ? `<span class="punct">${esc(t)}</span>` : `<button class="tok" data-t="${esc(t)}">${esc(t)}</button>`)).join('')}</div>
-        <div class="dl-py">${esc(linePinyin(tk, d.x))}</div><div class="dl-en">${esc(en)}</div></div>
+        <div class="dl-body"><div class="dl-hz" ${LA}>${tk.map((t) => (PUNCT.test(t) ? `<span class="punct">${esc(t)}</span>` : `<button class="tok" data-t="${esc(t)}">${esc(t)}</button>`)).join('')}</div>
+        ${IS_AR ? '' : `<div class="dl-py">${esc(linePinyin(tk, d.x))}</div>`}<div class="dl-en">${esc(en)}</div></div>
         <button class="mini" data-line="${i}" aria-label="Play line">${ICON.speakSm}</button></div>`;
     }).join('')}</div>`;
 }
@@ -657,13 +711,13 @@ function bindDialogue(d) {
     dlgPrefs[key] = !dlgPrefs[key]; saveDlg(); e.currentTarget.classList.toggle('on', dlgPrefs[key]);
     if (cls) dl.classList.toggle(cls, !dlgPrefs[key]);
   });
-  tog('#dlslow', 'slow'); tog('#dlpy', 'py', 'no-py'); tog('#dlen', 'en', 'no-en');
-  app.querySelectorAll('[data-line]').forEach((b) => b.addEventListener('click', () => { dlgRun++; mark(+b.dataset.line); say(d.lines[+b.dataset.line][1].replace(/\s/g, ''), false, true); }));
+  tog('#dlslow', 'slow'); if ($('#dlpy')) tog('#dlpy', 'py', 'no-py'); tog('#dlen', 'en', 'no-en');
+  app.querySelectorAll('[data-line]').forEach((b) => b.addEventListener('click', () => { dlgRun++; mark(+b.dataset.line); say(d.lines[+b.dataset.line][1].replace(/\s+/g, JOIN), false, true); }));
   app.querySelectorAll('.tok').forEach((b) => b.addEventListener('click', () => {
     const t = b.dataset.t; const info = tokInfo(t, d.x) || { py: '', en: '' };
     say(t);
     $('#sheet').innerHTML = `<div class="sheet-bg" id="bg"><div class="sheet" role="dialog" aria-modal="true">
-      <div class="big" lang="zh-CN">${esc(t)}</div>${info.py ? pinyin(info.py) : ''}<div class="en">${esc(info.en)}</div>
+      <div class="big" ${LA}>${esc(t)}</div>${info.py ? pinyin(info.py) : ''}<div class="en">${esc(info.en)}</div>
       <button class="speak" id="s3" aria-label="Play">${ICON.speak}</button></div></div>`;
     playBtn($('#s3'), t, false);
     $('#bg').addEventListener('click', (e) => { if (!e.target.closest('#s3')) $('#sheet').innerHTML = ''; });
@@ -676,7 +730,7 @@ function noteHTML(n) {
   if (type === 'p') return `<p class="ln-p">${esc(a)}</p>`;
   if (type === 'h') return `<h3 class="ln-h">${esc(a)}</h3>`;
   if (type === 'tone') return `<div class="ln-tone"><span class="ln-glyph">${contour(a, 46)}</span><span>${esc(b)}</span><button class="mini" data-tone="${a}" aria-label="Play">${ICON.speakSm}</button></div>`;
-  return `<div class="ln-ex"><div><span class="ln-hz" lang="zh-CN">${esc(a)}</span><span class="ln-py">${esc(b)}</span><span class="ln-en">${esc(c)}</span></div><button class="mini" data-say="${esc(a)}" aria-label="Play">${ICON.speakSm}</button></div>`;
+  return `<div class="ln-ex"><div><span class="ln-hz" ${LA}>${esc(a)}</span><span class="ln-py">${esc(b)}</span><span class="ln-en">${esc(c)}</span></div><button class="mini" data-say="${esc(a)}" aria-label="Play">${ICON.speakSm}</button></div>`;
 }
 function learnView() {
   const t = learnTarget || { n: P.lesson };
@@ -688,7 +742,7 @@ function learnView() {
       <h1 class="ln-title">${esc(L.title)}</h1>
       <section class="ln-notes">${L.notes.map(noteHTML).join('')}</section>
       ${words.length ? `<h3 class="ln-h">Words</h3><div class="ln-words">${words.map((w) => `
-        <div class="ln-word"><div class="ln-big" lang="zh-CN">${esc(w.hz)}</div>
+        <div class="ln-word"><div class="ln-big" ${LA}>${esc(w.hz)}</div>
           <div class="ln-info"><div class="ln-py2">${esc(w.py)}</div>${toneRow(w.py)}<div class="ln-en">${esc(w.en)}</div>${w.hint ? `<div class="hint">${esc(w.hint)}</div>` : ''}</div>
           <button class="mini" data-say="${esc(w.hz)}" aria-label="Play">${ICON.speakSm}</button></div>`).join('')}</div>` : ''}
       ${sent ? `<h3 class="ln-h">Sentence</h3>${noteHTML(['ex', sent.hz, sent.py, sent.en])}` : ''}
@@ -723,10 +777,10 @@ function wordSheet(it) {
   say(it.hz);
   const ex = it.kind === 'word' ? exampleFor(it) : null;
   $('#sheet').innerHTML = `<div class="sheet-bg" id="bg"><div class="sheet" role="dialog" aria-modal="true">
-      <div class="${it.kind === 'sentence' ? 'mid' : 'big'}" lang="zh-CN">${esc(it.hz)}</div>
+      <div class="${it.kind === 'sentence' ? 'mid' : 'big'}" ${LA}>${esc(it.hz)}</div>
       ${it.hint ? `<div class="hint">${esc(it.hint)}</div>` : ''}${pinyin(it.py)}<div class="en">${esc(it.en)}</div>
       <button class="speak" id="s2" aria-label="Play (tap again for slow)">${ICON.speak}</button>
-      ${ex ? `<button class="sheet-ex" id="ex2"><span class="ln-hz" lang="zh-CN">${esc(ex.hz)}</span><span class="ln-py">${esc(ex.py)}</span><span class="ln-en">${esc(ex.en)}</span></button>` : ''}</div></div>`;
+      ${ex ? `<button class="sheet-ex" id="ex2"><span class="ln-hz" ${LA}>${esc(ex.hz)}</span><span class="ln-py">${esc(ex.py)}</span><span class="ln-en">${esc(ex.en)}</span></button>` : ''}</div></div>`;
   playBtn($('#s2'), it.hz, false);
   if (ex) $('#ex2').addEventListener('click', () => say(ex.hz, false, true));
   $('#bg').addEventListener('click', (e) => { if (!e.target.closest('#s2') && !e.target.closest('#ex2')) $('#sheet').innerHTML = ''; });
@@ -736,7 +790,7 @@ function reviewView() {
   const tones = learned.filter((i) => i.kind === 'tone');
   const q = wordsFilter.q.trim().toLowerCase();
   const plain = (t) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-  const match = (i) => (!q || i.hz.includes(q) || plain(i.py).includes(plain(q)) || i.en.toLowerCase().includes(q)) && (!wordsFilter.weak || strength(i.id) === 1);
+  const match = (i) => (!q || i.hz.includes(q) || (IS_AR && arNorm(i.hz).includes(arNorm(q))) || plain(i.py).includes(plain(q)) || i.en.toLowerCase().includes(q)) && (!wordsFilter.weak || strength(i.id) === 1);
   const words = learned.filter((i) => (i.kind === 'word' || i.kind === 'pair') && match(i));
   const sents = learned.filter((i) => i.kind === 'sentence' && match(i));
   const weakCount = learned.filter((i) => i.kind !== 'tone' && strength(i.id) === 1).length;
@@ -744,11 +798,11 @@ function reviewView() {
   app.innerHTML = `${header()}<main class="tabpage">
       <div class="tp-head"><h1 class="tp-title">Words</h1><span class="tp-count">${total}</span></div>
       ${learned.length ? `<button class="btn" id="practice">Practice</button>
-      <input class="field search" id="q" type="search" placeholder="Search: 你好, nihao, hello" value="${esc(wordsFilter.q)}" autocomplete="off">
+      <input class="field search" id="q" type="search" placeholder="${IS_AR ? 'Search: عِلْم, علم, knowledge' : 'Search: 你好, nihao, hello'}" value="${esc(wordsFilter.q)}" autocomplete="off">
       <div class="seg"><button class="${wordsFilter.weak ? '' : 'on'}" data-weak="0">All</button><button class="${wordsFilter.weak ? 'on' : ''}" data-weak="1">Needs practice · ${weakCount}</button></div>
       ${tones.length && !q && !wordsFilter.weak ? `<div class="tiles tones-row">${tones.map((t) => `<button class="tile" data-tone="${t.tone}" aria-label="Tone ${t.tone}">${contour(t.tone, 40)}</button>`).join('')}</div>` : ''}
-      <div class="tiles">${words.map((w) => `<button class="tile" data-id="${esc(w.id)}" lang="zh-CN"><span>${esc(w.hz)}</span><i class="str s${strength(w.id)}"></i></button>`).join('')}</div>
-      ${sents.length ? `<div class="srows">${sents.map((w) => `<button class="srow" data-id="${esc(w.id)}" lang="zh-CN">${esc(w.hz)}</button>`).join('')}</div>` : ''}
+      <div class="tiles">${words.map((w) => `<button class="tile" data-id="${esc(w.id)}" ${LA}><span>${esc(w.hz)}</span><i class="str s${strength(w.id)}"></i></button>`).join('')}</div>
+      ${sents.length ? `<div class="srows">${sents.map((w) => `<button class="srow" data-id="${esc(w.id)}" ${LA}>${esc(w.hz)}</button>`).join('')}</div>` : ''}
       ${!words.length && !sents.length ? '<p class="empty">Nothing found.</p>' : ''}` : '<p class="empty">Words you learn appear here.</p>'}
     </main>${tabbar()}<div id="sheet"></div>`;
   bindHeader(); bindTabs();
@@ -770,9 +824,9 @@ function lessonsView() {
   const rows = COURSE.map((l, n) => {
     const state = n < cur ? 'done' : n === cur ? 'now' : 'later';
     const mark = state === 'done' ? ICON.tick : state === 'now' ? '<i class="dot"></i>' : '';
-    const sub = l.kind === 'words' ? l.items.filter((i) => i.kind === 'word').slice(0, 4).map((i) => i.hz).join(' ') : l.kind === 'test' ? zh('考') : '';
+    const sub = l.kind === 'words' ? l.items.filter((i) => i.kind === 'word').slice(0, 4).map((i) => i.hz).join(' ') : l.kind === 'test' ? (IS_AR ? 'اخْتِبَار' : zh('考')) : '';
     return `<button class="lrow ${state} ${l.kind === 'test' ? 'test' : ''}" data-n="${n}" ${state === 'later' ? 'disabled' : ''}>
-      <span class="lnum">${n + 1}</span><span class="ltext"><span class="ltitle">${esc(l.title)}</span>${sub ? `<span class="lsub" lang="zh-CN">${esc(sub)}</span>` : ''}</span><span class="lmark">${mark}</span></button>`;
+      <span class="lnum">${n + 1}</span><span class="ltext"><span class="ltitle">${esc(l.title)}</span>${sub ? `<span class="lsub" ${LA}>${esc(sub)}</span>` : ''}</span><span class="lmark">${mark}</span></button>`;
   }).join('');
   app.innerHTML = `${header()}<main class="tabpage"><div class="tp-head"><h1 class="tp-title">Lessons</h1><span class="tp-count">${Math.min(cur, COURSE.length)} / ${COURSE.length}</span></div>
     <div class="lrows">${rows}</div></main>${tabbar()}`;
@@ -811,7 +865,8 @@ function meView() {
       </div>
       ${startKey() ? `<div class="me-cal">${calendar()}</div>` : ''}
       <h3 class="ln-h">Settings</h3>
-      <div class="setrow"><span>Characters</span>${seg('script', [['simp', '<span lang="zh-CN">简体</span>'], ['trad', '<span lang="zh-TW">繁體</span>']], pr.script || SCRIPT)}</div>
+      <div class="setrow"><span>Language</span>${seg('lang', [['zh', '<span lang="zh-CN">中文</span>'], ['ar', '<span lang="ar">العربية</span>']], LANG)}</div>
+      ${IS_AR ? '' : `<div class="setrow"><span>Characters</span>${seg('script', [['simp', '<span lang="zh-CN">简体</span>'], ['trad', '<span lang="zh-TW">繁體</span>']], pr.script || SCRIPT)}</div>`}
       <div class="setrow"><span>Daily time</span>${seg('minutes', [[10, '10 min'], [20, '20 min'], [30, '30 min']], pr.minutes || 20)}</div>
       <div class="setrow"><span>Audio</span>${seg('slowAudio', [['0', 'Normal'], ['1', 'Slow']], pr.slowAudio ? '1' : '0')}</div>
       <button class="btn ghost signout" id="out2">Sign out</button>
@@ -821,8 +876,9 @@ function meView() {
   app.querySelectorAll('.seg[data-set] button').forEach((b) => b.addEventListener('click', async () => {
     const key = b.closest('.seg').dataset.set; const v = b.dataset.v;
     P.profile = { ...(P.profile || {}) };
+    if (key === 'lang') { if (v !== LANG) setLanguage(v); return; }
     if (key === 'minutes') P.profile.minutes = +v;
-    else if (key === 'slowAudio') { P.profile.slowAudio = v === '1'; say(zh('你好')); }
+    else if (key === 'slowAudio') { P.profile.slowAudio = v === '1'; say(IS_AR ? 'السَّلَامُ عَلَيْكُمْ' : zh('你好')); }
     else if (key === 'script') {
       if (v === SCRIPT) return;
       P.profile.script = v; save(0);
@@ -880,7 +936,7 @@ function compCard(box, c, it, next) {
     const ok = c.options[i].ok;
     app.querySelectorAll('.opt').forEach((b, k) => { b.disabled = true; if (c.options[k].ok) b.classList.add('right'); else if (k === i) b.classList.add('wrong'); });
     if (ok) return next(900);
-    wrongThen(next, `<div class="reveal dl-reveal">${d.lines.map(([sp, line, en]) => `<div><span class="han" lang="zh-CN">${esc(line.replace(/\s/g, ''))}</span> ${esc(en)}</div>`).join('')}</div>`);
+    wrongThen(next, `<div class="reveal dl-reveal">${d.lines.map(([sp, line, en]) => `<div><span class="han" ${LA}>${esc(line.replace(/\s+/g, JOIN))}</span> ${esc(en)}</div>`).join('')}</div>`);
   };
   app.querySelectorAll('.opt').forEach((b) => b.addEventListener('click', () => answer(+b.dataset.i)));
   S.key = (e) => { const k = +e.key; if (k >= 1 && k <= c.options.length) answer(k - 1); };
@@ -888,7 +944,7 @@ function compCard(box, c, it, next) {
 
 // The lesson test begins: 考 (kǎo, "test").
 function gateCard(box, c, it, next) {
-  box.innerHTML = `<div class="card"><div class="big gate" lang="zh-CN">考</div><div class="py">kǎo</div>
+  box.innerHTML = `<div class="card"><div class="big gate" ${LA}>${IS_AR ? 'اخْتِبَار' : '考'}</div>${IS_AR ? '' : '<div class="py">kǎo</div>'}
       <div class="gap"></div><button class="btn" id="n">Start</button></div>`;
   $('#n').addEventListener('click', () => next()); $('#n').focus({ preventScroll: true });
   S.key = (e) => { if (e.key === 'Enter') next(); };
@@ -915,7 +971,7 @@ function introCard(box, c, it, next) {
   }
   if (it.kind === 'pair') {
     box.innerHTML = `<div class="card"><div class="glyph">${contours(it.pattern, 84)}</div>
-        <div class="mid" lang="zh-CN">${esc(it.hz)}</div>${pinyin(it.py)}<div class="en">${esc(it.en)}</div>
+        <div class="mid" ${LA}>${esc(it.hz)}</div>${pinyin(it.py)}<div class="en">${esc(it.en)}</div>
         <button class="speak" id="s" aria-label="Play">${ICON.speak}</button>
         <div class="gap"></div><button class="btn" id="n">Next</button></div>`;
     playBtn($('#s'), it.hz); setTimeout(() => say(it.hz), 250);
@@ -925,8 +981,8 @@ function introCard(box, c, it, next) {
   // word or sentence: 1) hear + see   2) say it aloud
   const sentence = it.kind === 'sentence';
   box.innerHTML = `<div class="card">
-      <div class="${sentence ? 'mid' : 'big'}" lang="zh-CN">${esc(it.hz)}</div>
-      ${it.hint ? `<div class="hint" lang="zh-CN">${esc(it.hint)}</div>` : ''}
+      <div class="${sentence ? 'mid' : 'big'}" ${LA}>${esc(it.hz)}</div>
+      ${it.hint ? `<div class="hint" ${LA}>${esc(it.hint)}</div>` : ''}
       ${pinyin(it.py)}<div class="en">${esc(it.en)}</div>
       <button class="speak" id="s" aria-label="Play (tap again for slow)">${ICON.speak}</button>
       <div class="gap"></div><button class="btn" id="n">Next</button></div>`;
@@ -940,7 +996,7 @@ function introCard(box, c, it, next) {
 function shadowStep(box, it, sentence, next) {
   box.innerHTML = `<div class="card">
       <div class="mouth">${ICON.mouth}</div>
-      <div class="${sentence ? 'mid' : 'big'} soft" lang="zh-CN">${esc(it.hz)}</div>${pinyin(it.py)}
+      <div class="${sentence ? 'mid' : 'big'} soft" ${LA}>${esc(it.hz)}</div>${pinyin(it.py)}
       <button class="speak" id="s" aria-label="Play (tap again for slow)">${ICON.speak}</button>
       <div class="gap"></div><button class="btn" id="n">Said it</button></div>`;
   playBtn($('#s'), it.hz);
@@ -951,14 +1007,14 @@ function shadowStep(box, it, sentence, next) {
 
 function choiceCard(box, c, it, next) {
   let prompt;
-  if (c.type === 'read') prompt = `<div class="big" lang="zh-CN">${esc(it.hz)}</div>${c.bare ? '' : pinyin(it.py)}`;
+  if (c.type === 'read') prompt = `<div class="big" ${LA}>${esc(it.hz)}</div>${c.bare ? '' : pinyin(it.py)}`;
   else if (c.type === 'recall') prompt = `<div class="prompt-en">${esc(it.en)}</div>`;
   else if (c.type === 'listen') prompt = `<button class="speak lg" id="s" aria-label="Play">${ICON.speakLg}</button>`;
-  else prompt = `<div class="big" lang="zh-CN">${esc(it.hz)}</div><button class="speak" id="s" aria-label="Play">${ICON.speak}</button>`;
+  else prompt = `<div class="big" ${LA}>${esc(it.hz)}</div><button class="speak" id="s" aria-label="Play">${ICON.speak}</button>`;
   const kind = c.type === 'recall' ? 'h' : c.type === 'tone' ? 'p' : '';
   box.innerHTML = `<div class="card">${prompt}
       <div class="opts ${c.type === 'tone' ? 'four' : ''}">${c.options.map((o, i) => `<button class="opt ${kind}" data-i="${i}">${
-        kind === 'h' ? `<span lang="zh-CN">${esc(o.t)}</span><small>${esc(o.py)}</small>` : esc(o.t)}</button>`).join('')}</div>
+        kind === 'h' ? `<span ${LA}>${esc(o.t)}</span><small>${esc(o.py)}</small>` : esc(o.t)}</button>`).join('')}</div>
       <div class="after" id="after"></div></div>`;
   playBtn($('#s'), it.hz);
   if (c.type === 'listen' || c.type === 'tone') setTimeout(() => say(it.hz, c.type === 'listen'), 250);
@@ -970,7 +1026,7 @@ function choiceCard(box, c, it, next) {
     grade(c.id, ok);
     if (c.type !== 'listen' && c.type !== 'tone') say(it.hz);
     if (ok) return next(900);
-    wrongThen(next, `<div class="reveal"><span class="han" lang="zh-CN">${esc(it.hz)}</span> ${esc(it.py)} · ${esc(it.en)}</div>`);
+    wrongThen(next, `<div class="reveal"><span class="han" ${LA}>${esc(it.hz)}</span> ${esc(it.py)} · ${esc(it.en)}</div>`);
   };
   app.querySelectorAll('.opt').forEach((b) => b.addEventListener('click', () => answer(+b.dataset.i)));
   S.key = (e) => { const n = +e.key; if (n >= 1 && n <= c.options.length) answer(n - 1); };
@@ -982,7 +1038,7 @@ function sayCard(box, c, it, next) {
       <div class="after" id="after"><button class="btn ghost" id="show">Show</button></div></div>`;
   const show = () => {
     say(it.hz);
-    $('#after').innerHTML = `<div class="big" lang="zh-CN">${esc(it.hz)}</div>${pinyin(it.py)}
+    $('#after').innerHTML = `<div class="big" ${LA}>${esc(it.hz)}</div>${pinyin(it.py)}
       <div class="rate"><button class="rateb again" data-r="0">Needs practice</button><button class="rateb good" data-r="1">Good</button><button class="rateb easy" data-r="2">Easy</button></div>`;
     const done = (r) => { grade(c.id, r > 0, r === 2); next(); };
     app.querySelectorAll('.rateb').forEach((b) => b.addEventListener('click', () => done(+b.dataset.r)));
@@ -1026,7 +1082,7 @@ function pairCard(box, c, it, next) {
     const ok = c.options[i] === pat;
     app.querySelectorAll('.opt').forEach((b, k) => { b.disabled = true; if (c.options[k] === pat) b.classList.add('right'); else if (k === i) b.classList.add('wrong'); });
     grade(c.id, ok);
-    const rev = `<div class="reveal"><span class="han" lang="zh-CN">${esc(hz)}</span> ${esc(py)}</div>`;
+    const rev = `<div class="reveal"><span class="han" ${LA}>${esc(hz)}</span> ${esc(py)}</div>`;
     $('#after').innerHTML = rev;
     if (ok) return next(1100);
     say(hz); wrongThen(next, rev);
@@ -1038,21 +1094,21 @@ function pairCard(box, c, it, next) {
 function buildCard(box, c, it, next) {
   const words = Object.keys(P.items).map((id) => ITEMS[id]).filter((x) => x && x.kind === 'word');
   const extras = shuffle(words.filter((x) => !it.hz.includes(x.hz))).slice(0, 2);
-  const chips = shuffle([...it.words.map((w) => ({ hz: w, py: BYHZ[w] ? BYHZ[w].py : '' })), ...extras.map((x) => ({ hz: x.hz, py: x.py }))]);
+  const chips = shuffle([...it.words.map((w) => ({ hz: w, py: IS_AR ? '' : BYHZ[w] ? BYHZ[w].py : '' })), ...extras.map((x) => ({ hz: x.hz, py: IS_AR ? '' : x.py }))]);
   const target = it.words.join('');
   const placed = [];
   box.innerHTML = `<div class="card">
       <div class="prompt-en">${esc(it.en)}</div>
       <button class="speak" id="s" aria-label="Play">${ICON.speak}</button>
       <div class="slots" id="slots"></div>
-      <div class="pool" id="pool">${chips.map((w, i) => `<button class="chip" data-i="${i}"><span class="h" lang="zh-CN">${esc(w.hz)}</span><span class="p">${esc(w.py)}</span></button>`).join('')}</div>
+      <div class="pool" id="pool">${chips.map((w, i) => `<button class="chip" data-i="${i}"><span class="h" ${LA}>${esc(w.hz)}</span><span class="p">${esc(w.py)}</span></button>`).join('')}</div>
       <div class="after" id="after"></div></div>`;
   playBtn($('#s'), it.hz);
   setTimeout(() => say(it.hz), 250);
   const slots = $('#slots'); let locked = false;
   const text = () => placed.map((i) => chips[i].hz).join('');
   const draw = () => {
-    slots.innerHTML = placed.map((i, k) => `<button class="chip" data-k="${k}"><span class="h" lang="zh-CN">${esc(chips[i].hz)}</span><span class="p">${esc(chips[i].py)}</span></button>`).join('');
+    slots.innerHTML = placed.map((i, k) => `<button class="chip" data-k="${k}"><span class="h" ${LA}>${esc(chips[i].hz)}</span><span class="p">${esc(chips[i].py)}</span></button>`).join('');
     app.querySelectorAll('#pool .chip').forEach((b) => b.classList.toggle('used', placed.includes(+b.dataset.i)));
     slots.querySelectorAll('.chip').forEach((b) => b.addEventListener('click', () => { if (!locked) { placed.splice(+b.dataset.k, 1); draw(); } }));
     if (text().length >= target.length) check();
@@ -1063,7 +1119,7 @@ function buildCard(box, c, it, next) {
     slots.classList.add(ok ? 'right' : 'wrong');
     grade(c.id, ok); say(it.hz);
     if (ok) return next(1500);
-    wrongThen(next, `<div class="answer"><div class="mid" lang="zh-CN">${esc(it.hz)}</div><div class="en">${esc(it.py)}</div></div><div class="gap" style="height:16px"></div>`);
+    wrongThen(next, `<div class="answer"><div class="mid" ${LA}>${esc(it.hz)}</div><div class="en">${esc(it.py)}</div></div><div class="gap" style="height:16px"></div>`);
   };
   app.querySelectorAll('#pool .chip').forEach((b) => b.addEventListener('click', () => {
     const i = +b.dataset.i; if (locked || placed.includes(i)) return; placed.push(i); draw();

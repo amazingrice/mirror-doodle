@@ -364,3 +364,29 @@ button.mark { padding: 0; }
 .setrow .seg { margin: 0; }
 .signout { margin-top: 28px; }
 @media (hover: hover) { .tab:hover { color: var(--ink); } .lrow:not([disabled]):hover .ltitle { text-decoration: underline; text-underline-offset: 3px; } }
+
+/* ---------- Arabic course ---------- */
+@font-face { font-family: "Amiri"; src: url("/fonts/amiri-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Amiri"; src: url("/fonts/amiri-700.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+:root.ar { --han: "Amiri", "Noto Naskh Arabic", "Geeza Pro", "Traditional Arabic", serif; }
+[lang="ar"] { font-family: "Amiri", "Noto Naskh Arabic", "Geeza Pro", serif; }
+:root.ar .big { font-size: clamp(44px, 12vw, 72px); line-height: 1.6; }
+:root.ar .mid { font-size: clamp(28px, 7.5vw, 40px); line-height: 1.7; }
+:root.ar .home-han { font-size: clamp(56px, 16vw, 84px); line-height: 1.5; }
+:root.ar .ln-big { font-size: 34px; line-height: 1.6; min-width: 110px; }
+:root.ar .ln-hz, :root.ar .dl-hz { font-size: 26px; line-height: 1.9; }
+:root.ar .tok { margin: 0 .08em; border-bottom-color: transparent; }
+:root.ar .tile { font-size: 22px; line-height: 1.5; }
+:root.ar .lsub { font-size: 17px; line-height: 1.6; }
+:root.ar .opt.h { font-size: 26px; line-height: 1.7; }
+:root.ar .chip .h { font-size: 24px; line-height: 1.6; }
+:root.ar .chip .p:empty { display: none; }
+:root.ar .slots, :root.ar .pool { direction: rtl; }
+:root.ar .reveal .han, :root.ar .dl-reveal .han { font-size: 20px; }
+.root { color: var(--muted); font-size: 16px; letter-spacing: .25em; margin-top: 8px; font-family: "Amiri", serif; }
+.ln-info .root { text-align: left; margin: 2px 0 4px; letter-spacing: .2em; }
+.dl-sp:empty { display: none; }
+.dl-src { font-weight: 500; text-transform: none; letter-spacing: 0; }
+:root.ar .dl-line { flex-direction: row; }
+:root.ar .dl-en { direction: ltr; text-align: left; }
+:root.ar .home .day { margin-bottom: 26px; }

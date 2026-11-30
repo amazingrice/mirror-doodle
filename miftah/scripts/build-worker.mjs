@@ -15,19 +15,27 @@ const TYPES = {
   '.svg': 'image/svg+xml',
   '.json': 'application/json; charset=utf-8',
   '.txt': 'text/plain; charset=utf-8',
+  '.woff2': 'font/woff2',
 };
+const BINARY = new Set(['.woff2']);
 
 export async function buildWorker() {
   const pub = path.join(ROOT, 'public');
   const assets = {};
-  for (const name of readdirSync(pub)) {
-    const type = TYPES[path.extname(name)];
-    if (type) assets['/' + name] = { type, body: readFileSync(path.join(pub, name), 'utf8') };
-  }
+  const walk = (dir, rel = '') => {
+    for (const ent of readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, ent.name); const key = rel + '/' + ent.name;
+      if (ent.isDirectory()) { walk(full, key); continue; }
+      const ext = path.extname(ent.name); const type = TYPES[ext];
+      if (!type) continue;
+      assets[key] = BINARY.has(ext) ? { type, b64: true, body: readFileSync(full).toString('base64') } : { type, body: readFileSync(full, 'utf8') };
+    }
+  };
+  walk(pub);
   // Cache-bust: point index.html at content-hashed URLs so a deploy is picked up immediately.
   const html = assets['/index.html'];
   for (const [p, a] of Object.entries(assets)) {
-    if (p === '/index.html') continue;
+    if (p === '/index.html' || a.b64) continue;
     const v = createHash('sha256').update(a.body).digest('hex').slice(0, 10);
     html.body = html.body.split(`"${p}"`).join(`"${p}?v=${v}"`);
   }
@@ -54,8 +62,9 @@ export async function buildWorker() {
         const key = url.pathname === '/' ? '/index.html' : url.pathname;
         const asset = ASSETS[key];
         if (!asset) return new Response('Not found', { status: 404, headers: SECURITY });
-        return new Response(request.method === 'HEAD' ? null : asset.body, {
-          headers: { ...SECURITY, 'content-type': asset.type, 'cache-control': key === '/index.html' ? 'no-cache' : url.search ? 'public, max-age=31536000, immutable' : 'no-cache' },
+        const body = asset.b64 ? Uint8Array.from(atob(asset.body), (c) => c.charCodeAt(0)) : asset.body;
+        return new Response(request.method === 'HEAD' ? null : body, {
+          headers: { ...SECURITY, 'content-type': asset.type, 'cache-control': key === '/index.html' ? 'no-cache' : url.search || asset.b64 ? 'public, max-age=31536000, immutable' : 'no-cache' },
         });
       },
     };`;
