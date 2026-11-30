@@ -72,6 +72,7 @@ const ICON = {
   speak: svg(SPEAKER), speakLg: svg(SPEAKER, 44, 1.4),
   close: svg('<path d="M6 6l12 12M18 6L6 18"/>', 22, 1.8),
   speakSm: svg(SPEAKER, 22, 1.6),
+  tick: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 20, 2),
   playSm: svg('<path d="M8 5.5v13l10.5-6.5z"/>', 16, 1.8),
   chev: svg('<path d="M9 5l7 7-7 7"/>', 18, 1.8),
   back: svg('<path d="M15 5l-7 7 7 7"/>', 24, 1.8),
@@ -173,7 +174,7 @@ function say(text, vary = false, tapped = false) {
   lastSaid = { text, at: Date.now() };
   const u = new SpeechSynthesisUtterance(text.replace(/[。？！，]/g, ' '));
   const vs = zhVoices(); const v = vary && vs.length > 1 && !slow ? pick(vs) : vs[0];
-  u.lang = 'zh-CN'; u.rate = slow ? 0.45 : 0.78; if (v) u.voice = v;
+  u.lang = 'zh-CN'; u.rate = slow ? 0.45 : (P.profile && P.profile.slowAudio ? 0.6 : 0.78); if (v) u.voice = v;
   synth.speak(u);
 }
 // Wire a play button: first tap normal, repeat tap slow.
@@ -418,15 +419,16 @@ function options(it, type) {
 
 /* ---------- views ---------- */
 function header() {
-  return `<header class="top"><button class="mark" id="home" aria-label="Home">Miftah<span lang="ar">مفتاح</span></button>${me ? '<button class="link" id="out">Sign out</button>' : ''}</header>`;
+  return `<header class="top"><button class="mark" id="home" aria-label="Today">Miftah<span lang="ar">مفتاح</span></button>${me && !P.lang ? '<button class="link" id="out">Sign out</button>' : ''}</header>`;
+}
+async function signOut() {
+  await flush();
+  try { await api('POST', '/api/logout'); } catch { /* ignore */ }
+  me = null; P = blank(); S = null; screen = 'home'; render();
 }
 function bindHeader() {
-  $('#home')?.addEventListener('click', () => { if (P.lang) { screen = 'home'; render(); } });
-  $('#out')?.addEventListener('click', async () => {
-    await flush();
-    try { await api('POST', '/api/logout'); } catch { /* ignore */ }
-    me = null; P = blank(); S = null; screen = 'home'; render();
-  });
+  $('#home')?.addEventListener('click', () => { if (P.lang && P.profile) { screen = 'home'; render(); } });
+  $('#out')?.addEventListener('click', signOut);
 }
 
 function authView(mode = 'register') {
@@ -595,9 +597,9 @@ function homeView() {
   let main, second = '';
   if (active) main = '<button class="btn" id="go">Continue</button>';
   else if (!done) main = '<button class="btn" id="go">Start</button>';
-  else if (hasItems) main = '<button class="btn" id="rev">Review</button>';
+  else if (hasItems) main = '<button class="btn" id="rev">Practice words</button>';
   else main = '';
-  if (!done && hasItems) second = '<button class="btn ghost" id="rev">Review</button>';
+  if (!done && hasItems) second = '<button class="btn ghost" id="rev">Practice words</button>';
   if (canMore) second = '<button class="btn ghost" id="go">Next lesson</button>';
   app.innerHTML = `${header()}<main class="stage home">
       <div class="day">Day ${dayIndex()}</div>
@@ -605,8 +607,8 @@ function homeView() {
       ${!done && COURSE[active ? P.session.lesson : P.lesson] ? `<div class="home-title">${esc(COURSE[active ? P.session.lesson : P.lesson].title)}</div>` : ''}
       <div class="actions">${main}${second}</div>
       ${startKey() ? weekStrip() : ''}
-    </main>`;
-  bindHeader();
+    </main>${tabbar()}`;
+  bindHeader(); bindTabs();
   $('#go')?.addEventListener('click', () => {
     if (!active) return startSession();
     const k = lessonKind(P.session.lesson);
@@ -614,11 +616,11 @@ function homeView() {
     runClock(); learnTarget = { n: P.session.lesson, today: true }; screen = 'learn'; render();
   });
   $('#rev')?.addEventListener('click', () => { screen = 'review'; render(); });
-  $('#cal')?.addEventListener('click', () => { screen = 'journey'; render(); });
+  $('#cal')?.addEventListener('click', () => { screen = 'me'; render(); });
 }
 
 const backBar = () => `<div class="lessonbar plain"><div class="row"><button class="close" id="back" aria-label="Home">${ICON.back}</button><span></span><span></span></div></div>`;
-const bindBack = () => $('#back').addEventListener('click', () => { synth?.cancel(); if (screen === 'learn' && learnTarget && learnTarget.today) pauseClock(); screen = learnTarget && !learnTarget.today ? 'review' : 'home'; learnTarget = null; render(); });
+const bindBack = () => $('#back').addEventListener('click', () => { synth?.cancel(); if (screen === 'learn' && learnTarget && learnTarget.today) pauseClock(); screen = learnTarget && learnTarget.from ? learnTarget.from : 'home'; learnTarget = null; render(); });
 
 function journeyView() {
   app.innerHTML = `${backBar()}<main class="stage">${calendar()}</main>`;
@@ -706,38 +708,128 @@ function learnView() {
 }
 
 /* Review: every learned word as a tile (tap = hear + see), and a short untimed practice. */
+/* ---------- tabs ---------- */
+const TABS = [['home', 'Today', '<path d="M4 10.5L12 4l8 6.5V20h-5v-6H9v6H4z"/>'], ['lessons', 'Lessons', '<path d="M5 4.5h10a3 3 0 0 1 3 3V20H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h10"/>'],
+  ['review', 'Words', '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>'],
+  ['me', 'Me', '<circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c0-3.9 3.1-6.5 7-6.5s7 2.6 7 6.5"/>']];
+const tabbar = () => `<nav class="tabs" aria-label="Main">${TABS.map(([k, label, icon]) => `<button class="tab ${screen === k ? 'on' : ''}" data-tab="${k}" aria-current="${screen === k ? 'page' : 'false'}">${svg(icon, 24, 1.6)}<span>${label}</span></button>`).join('')}</nav>`;
+function bindTabs() { app.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => { synth?.cancel(); screen = b.dataset.tab; render(); window.scrollTo(0, 0); })); }
+
+/* Words: the vocabulary bank — search, filter weak words, strength, practise */
+let wordsFilter = { q: '', weak: false };
+// 1 = needs practice (missed recently), 2 = learning, 3 = strong
+function strength(id) { const st = P.items[id]; return !st ? 0 : st.b === 0 && st.w > 0 ? 1 : st.b >= 4 ? 3 : 2; }
+function wordSheet(it) {
+  say(it.hz);
+  const ex = it.kind === 'word' ? exampleFor(it) : null;
+  $('#sheet').innerHTML = `<div class="sheet-bg" id="bg"><div class="sheet" role="dialog" aria-modal="true">
+      <div class="${it.kind === 'sentence' ? 'mid' : 'big'}" lang="zh-CN">${esc(it.hz)}</div>
+      ${it.hint ? `<div class="hint">${esc(it.hint)}</div>` : ''}${pinyin(it.py)}<div class="en">${esc(it.en)}</div>
+      <button class="speak" id="s2" aria-label="Play (tap again for slow)">${ICON.speak}</button>
+      ${ex ? `<button class="sheet-ex" id="ex2"><span class="ln-hz" lang="zh-CN">${esc(ex.hz)}</span><span class="ln-py">${esc(ex.py)}</span><span class="ln-en">${esc(ex.en)}</span></button>` : ''}</div></div>`;
+  playBtn($('#s2'), it.hz, false);
+  if (ex) $('#ex2').addEventListener('click', () => say(ex.hz, false, true));
+  $('#bg').addEventListener('click', (e) => { if (!e.target.closest('#s2') && !e.target.closest('#ex2')) $('#sheet').innerHTML = ''; });
+}
 function reviewView() {
   const learned = COURSE.flatMap((l) => l.items).filter((i) => P.items[i.id]);
   const tones = learned.filter((i) => i.kind === 'tone');
-  const words = learned.filter((i) => i.kind === 'word' || i.kind === 'pair');
-  const sents = learned.filter((i) => i.kind === 'sentence');
-  app.innerHTML = `${backBar()}
-    <main class="revwrap">
-      <button class="btn" id="practice">Practice</button>
-      ${lessonsDone().length ? `<div class="lessons">${lessonsDone().map((n) => `<button class="lesson-row" data-lesson="${n}"><span>${esc(COURSE[n].title)}</span>${ICON.chev}</button>`).join('')}</div>` : ''}
-      ${tones.length ? `<div class="tiles tones-row">${tones.map((t) => `<button class="tile" data-tone="${t.tone}" aria-label="Tone ${t.tone}">${contour(t.tone, 40)}</button>`).join('')}</div>` : ''}
-      <div class="tiles">${words.map((w) => `<button class="tile" data-id="${esc(w.id)}" lang="zh-CN">${esc(w.hz)}</button>`).join('')}</div>
+  const q = wordsFilter.q.trim().toLowerCase();
+  const plain = (t) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const match = (i) => (!q || i.hz.includes(q) || plain(i.py).includes(plain(q)) || i.en.toLowerCase().includes(q)) && (!wordsFilter.weak || strength(i.id) === 1);
+  const words = learned.filter((i) => (i.kind === 'word' || i.kind === 'pair') && match(i));
+  const sents = learned.filter((i) => i.kind === 'sentence' && match(i));
+  const weakCount = learned.filter((i) => i.kind !== 'tone' && strength(i.id) === 1).length;
+  const total = learned.filter((i) => i.kind === 'word').length;
+  app.innerHTML = `${header()}<main class="tabpage">
+      <div class="tp-head"><h1 class="tp-title">Words</h1><span class="tp-count">${total}</span></div>
+      ${learned.length ? `<button class="btn" id="practice">Practice</button>
+      <input class="field search" id="q" type="search" placeholder="Search: 你好, nihao, hello" value="${esc(wordsFilter.q)}" autocomplete="off">
+      <div class="seg"><button class="${wordsFilter.weak ? '' : 'on'}" data-weak="0">All</button><button class="${wordsFilter.weak ? 'on' : ''}" data-weak="1">Needs practice · ${weakCount}</button></div>
+      ${tones.length && !q && !wordsFilter.weak ? `<div class="tiles tones-row">${tones.map((t) => `<button class="tile" data-tone="${t.tone}" aria-label="Tone ${t.tone}">${contour(t.tone, 40)}</button>`).join('')}</div>` : ''}
+      <div class="tiles">${words.map((w) => `<button class="tile" data-id="${esc(w.id)}" lang="zh-CN"><span>${esc(w.hz)}</span><i class="str s${strength(w.id)}"></i></button>`).join('')}</div>
       ${sents.length ? `<div class="srows">${sents.map((w) => `<button class="srow" data-id="${esc(w.id)}" lang="zh-CN">${esc(w.hz)}</button>`).join('')}</div>` : ''}
-    </main><div id="sheet"></div>`;
-  bindBack();
-  $('#practice').addEventListener('click', openFree);
+      ${!words.length && !sents.length ? '<p class="empty">Nothing found.</p>' : ''}` : '<p class="empty">Words you learn appear here.</p>'}
+    </main>${tabbar()}<div id="sheet"></div>`;
+  bindHeader(); bindTabs();
+  $('#practice')?.addEventListener('click', openFree);
+  const qi = $('#q');
+  qi?.addEventListener('input', () => { wordsFilter.q = qi.value; const pos = qi.selectionStart; reviewView(); const n = $('#q'); n.focus(); n.setSelectionRange(pos, pos); });
+  app.querySelectorAll('[data-weak]').forEach((b) => b.addEventListener('click', () => { wordsFilter.weak = b.dataset.weak === '1'; reviewView(); }));
   app.querySelectorAll('[data-tone]').forEach((b) => b.addEventListener('click', () => {
     const ex = TONES[+b.dataset.tone]; let k = 0;
     const play = () => { say(ex[k][0], true); k++; if (k < 3) setTimeout(play, 1100); };
     play();
   }));
-  app.querySelectorAll('[data-lesson]').forEach((b) => b.addEventListener('click', () => { learnTarget = { n: +b.dataset.lesson, today: false }; screen = 'learn'; render(); }));
-  app.querySelectorAll('[data-id]').forEach((b) => b.addEventListener('click', () => {
-    const it = ITEMS[b.dataset.id];
-    say(it.hz);
-    $('#sheet').innerHTML = `<div class="sheet-bg" id="bg"><div class="sheet" role="dialog" aria-modal="true">
-        <div class="${it.kind === 'sentence' ? 'mid' : 'big'}" lang="zh-CN">${esc(it.hz)}</div>
-        ${it.hint ? `<div class="hint">${esc(it.hint)}</div>` : ''}${pinyin(it.py)}<div class="en">${esc(it.en)}</div>
-        <button class="speak" id="s2" aria-label="Play (tap again for slow)">${ICON.speak}</button>
-        ${(() => { const ex = it.kind === 'word' ? exampleFor(it) : null; return ex ? `<button class="sheet-ex" id="ex2"><span class="ln-hz" lang="zh-CN">${esc(ex.hz)}</span><span class="ln-py">${esc(ex.py)}</span><span class="ln-en">${esc(ex.en)}</span></button>` : ''; })()}</div></div>`;
-    playBtn($('#s2'), it.hz, false);
-    const exb = $('#ex2'); if (exb) { const ex = exampleFor(it); exb.addEventListener('click', () => say(ex.hz, false, true)); }
-    $('#bg').addEventListener('click', (e) => { if (!e.target.closest('#s2') && !e.target.closest('#ex2')) $('#sheet').innerHTML = ''; });
+  app.querySelectorAll('[data-id]').forEach((b) => b.addEventListener('click', () => wordSheet(ITEMS[b.dataset.id])));
+}
+
+/* Lessons: the whole course — done, current, coming up */
+function lessonsView() {
+  const cur = sessionOpen() ? P.session.lesson : P.lesson;
+  const rows = COURSE.map((l, n) => {
+    const state = n < cur ? 'done' : n === cur ? 'now' : 'later';
+    const mark = state === 'done' ? ICON.tick : state === 'now' ? '<i class="dot"></i>' : '';
+    const sub = l.kind === 'words' ? l.items.filter((i) => i.kind === 'word').slice(0, 4).map((i) => i.hz).join(' ') : l.kind === 'test' ? zh('考') : '';
+    return `<button class="lrow ${state} ${l.kind === 'test' ? 'test' : ''}" data-n="${n}" ${state === 'later' ? 'disabled' : ''}>
+      <span class="lnum">${n + 1}</span><span class="ltext"><span class="ltitle">${esc(l.title)}</span>${sub ? `<span class="lsub" lang="zh-CN">${esc(sub)}</span>` : ''}</span><span class="lmark">${mark}</span></button>`;
+  }).join('');
+  app.innerHTML = `${header()}<main class="tabpage"><div class="tp-head"><h1 class="tp-title">Lessons</h1><span class="tp-count">${Math.min(cur, COURSE.length)} / ${COURSE.length}</span></div>
+    <div class="lrows">${rows}</div></main>${tabbar()}`;
+  bindHeader(); bindTabs();
+  app.querySelectorAll('.lrow:not([disabled])').forEach((b) => b.addEventListener('click', () => {
+    const n = +b.dataset.n;
+    if (n === cur || COURSE[n].kind === 'test') { screen = 'home'; render(); return; }
+    learnTarget = { n, today: false, from: 'lessons' }; screen = 'learn'; render();
+  }));
+}
+
+/* Me: progress at a glance, calendar, settings */
+function streaks() {
+  const done = (k) => P.days[k] && P.days[k].done;
+  let cur = 0; const dt = new Date(); if (!done(dateKey(dt))) dt.setDate(dt.getDate() - 1);
+  while (done(dateKey(dt))) { cur++; dt.setDate(dt.getDate() - 1); }
+  let best = 0, run = 0, prev = null;
+  Object.keys(P.days).filter(done).sort().forEach((k) => { run = prev && dayNum(k) - dayNum(prev) === 1 ? run + 1 : 1; best = Math.max(best, run); prev = k; });
+  return { cur, best: Math.max(best, cur) };
+}
+function meView() {
+  const st = streaks();
+  const items = Object.entries(P.items).filter(([id]) => ITEMS[id]);
+  const words = items.filter(([id]) => ITEMS[id].kind === 'word').length;
+  const c = items.reduce((n, [, v]) => n + (v.c || 0), 0), w = items.reduce((n, [, v]) => n + (v.w || 0), 0);
+  const mins = Math.round(Object.values(P.days).reduce((n, d) => n + (d.ms || 0), 0) / 60000);
+  const lessons = Math.min(P.lesson, COURSE.length);
+  const pr = P.profile || {};
+  const seg = (key, opts, val) => `<div class="seg" data-set="${key}">${opts.map(([v, l]) => `<button class="${String(val) === String(v) ? 'on' : ''}" data-v="${v}">${l}</button>`).join('')}</div>`;
+  app.innerHTML = `${header()}<main class="tabpage">
+      <div class="tp-head"><h1 class="tp-title">${esc(me ? me.username : '')}</h1></div>
+      <div class="stats">
+        <div><b>${st.cur}</b><span>day streak</span></div><div><b>${words}</b><span>words</span></div>
+        <div><b>${lessons}</b><span>lessons</span></div><div><b>${mins}</b><span>minutes</span></div>
+        <div><b>${st.best}</b><span>best streak</span></div><div><b>${c + w ? Math.round((100 * c) / (c + w)) + '%' : '–'}</b><span>accuracy</span></div>
+      </div>
+      ${startKey() ? `<div class="me-cal">${calendar()}</div>` : ''}
+      <h3 class="ln-h">Settings</h3>
+      <div class="setrow"><span>Characters</span>${seg('script', [['simp', '<span lang="zh-CN">简体</span>'], ['trad', '<span lang="zh-TW">繁體</span>']], pr.script || SCRIPT)}</div>
+      <div class="setrow"><span>Daily time</span>${seg('minutes', [[10, '10 min'], [20, '20 min'], [30, '30 min']], pr.minutes || 20)}</div>
+      <div class="setrow"><span>Audio</span>${seg('slowAudio', [['0', 'Normal'], ['1', 'Slow']], pr.slowAudio ? '1' : '0')}</div>
+      <button class="btn ghost signout" id="out2">Sign out</button>
+    </main>${tabbar()}`;
+  bindHeader(); bindTabs();
+  $('#out2').addEventListener('click', signOut);
+  app.querySelectorAll('.seg[data-set] button').forEach((b) => b.addEventListener('click', async () => {
+    const key = b.closest('.seg').dataset.set; const v = b.dataset.v;
+    P.profile = { ...(P.profile || {}) };
+    if (key === 'minutes') P.profile.minutes = +v;
+    else if (key === 'slowAudio') { P.profile.slowAudio = v === '1'; say(zh('你好')); }
+    else if (key === 'script') {
+      if (v === SCRIPT) return;
+      P.profile.script = v; save(0);
+      try { localStorage.setItem('miftah:script', v); } catch { /* off */ }
+      await flush(); location.reload(); return;
+    }
+    save(); meView();
   }));
 }
 
@@ -993,6 +1085,8 @@ function render() {
   if (screen === 'end') return endView();
   if (screen === 'review') return reviewView();
   if (screen === 'journey') return journeyView();
+  if (screen === 'lessons') return lessonsView();
+  if (screen === 'me') return meView();
   if (screen === 'learn') return learnView();
   screen = 'home';
   homeView();
