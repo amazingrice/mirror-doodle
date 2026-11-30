@@ -82,17 +82,138 @@
       ['我们一起去吧。', 'wǒmen yìqǐ qù ba.', "Let's go together.", ['我们', '一起', '去', '吧']]],
   ];
 
+
+  // Learning pages: a short explanation for each lesson, read before practice.
+  // ['p', text]  paragraph      ['ex', hanzi, pinyin, english]  example with audio
+  // ['tone', n, text]  tone row  ['h', text]  small heading
+  const LEARN_TONES = { title: 'The sounds of Mandarin', notes: [
+    ['p', 'Every syllable in Mandarin has a tone. The tone changes the meaning, so it is part of the word, not decoration.'],
+    ['ex', '妈', 'mā', 'mother'], ['ex', '麻', 'má', 'hemp'], ['ex', '马', 'mǎ', 'horse'], ['ex', '骂', 'mà', 'to scold'],
+    ['h', 'The four tones'],
+    ['tone', 1, 'High and flat. Hold one steady, high note.'],
+    ['tone', 2, 'Rising, like asking “huh?”'],
+    ['tone', 3, 'Low, dipping. In normal speech it mostly just stays low.'],
+    ['tone', 4, 'Falling sharply, like a firm “No!”'],
+    ['p', 'There is also a light, short neutral tone with no mark: 吗 ma.'],
+    ['h', 'Pinyin letters that are not like English'],
+    ['ex', '七', 'qī', 'q sounds like “ch” in cheese'],
+    ['ex', '谢', 'xiè', 'x sounds like a soft “sh”'],
+    ['ex', '中', 'zhōng', 'zh sounds like “j” in judge'],
+    ['ex', '菜', 'cài', 'c sounds like “ts” in cats'],
+    ['ex', '在', 'zài', 'z sounds like “ds” in reads'],
+    ['ex', '日', 'rì', 'r is between English r and the “s” in pleasure'],
+    ['ex', '绿', 'lǜ', 'ü: say “ee” with rounded lips'],
+    ['p', 'Today you will train your ear: listen and pick the tone shape.'],
+  ] };
+  const LEARN_PAIRS = { title: 'Tones in words', notes: [
+    ['p', 'Most words have two syllables, so you hear two tones in a row. Listen to the shape of the whole word.'],
+    ['ex', '中国', 'Zhōngguó', 'China — high, then rising'],
+    ['ex', '老师', 'lǎoshī', 'teacher — low, then high'],
+    ['ex', '再见', 'zàijiàn', 'goodbye — falling, falling'],
+    ['h', 'Three tone changes to know'],
+    ['p', 'Two 3rd tones in a row: the first one becomes a 2nd tone. 你好 is written nǐ hǎo but said ní hǎo.'],
+    ['ex', '你好', 'nǐ hǎo', 'hello (said ní hǎo)'],
+    ['p', '不 bù becomes bú before a 4th tone.'],
+    ['ex', '不是', 'bú shì', 'is not'],
+    ['p', '一 yī becomes yí before a 4th tone and yì before the others.'],
+    ['ex', '一下', 'yíxià', 'a moment'], ['ex', '一起', 'yìqǐ', 'together'],
+  ] };
+  const LEARN = [
+    { title: 'Hello', notes: [
+      ['p', 'Chinese words never change form: no endings, no conjugation. 我 is “I” and “me”; 好 is “good” and “well”.'],
+      ['ex', '你好', 'nǐ hǎo', 'hello (literally “you good”)'],
+      ['h', 'Questions with 吗'],
+      ['p', 'Put 吗 at the end of a statement and it becomes a yes/no question. Nothing else moves.'],
+      ['ex', '你好吗？', 'nǐ hǎo ma?', 'How are you?'] ] },
+    { title: 'Being and not', notes: [
+      ['p', '是 links two nouns: A 是 B.'], ['ex', '我是学生', 'wǒ shì xuésheng', 'I am a student'],
+      ['p', 'Describing words do not use 是. Use 很 instead; here it is mostly glue, not a strong “very”.'],
+      ['ex', '我很好', 'wǒ hěn hǎo', 'I am well'],
+      ['p', '不 in front of a word makes it negative. Before a 4th tone it is said bú.'],
+      ['ex', '他不是我', 'tā bú shì wǒ', 'he is not me'],
+      ['p', '他 (he) and 她 (she) sound exactly the same: tā.'] ] },
+    { title: 'Names', notes: [
+      ['p', 'Question words sit exactly where the answer goes. Swap 什么 for your name and the question becomes the answer.'],
+      ['ex', '你叫什么名字？', 'nǐ jiào shénme míngzi?', 'What is your name?'],
+      ['ex', '我叫马克', 'wǒ jiào Mǎkè', 'I am called Mark'],
+      ['p', '呢 after a word means “and …?”'], ['ex', '我很好，你呢？', 'wǒ hěn hǎo, nǐ ne?', "I'm well, and you?"],
+      ['p', 'Country + 人 = a person from there.'], ['ex', '中国人', 'Zhōngguó rén', 'Chinese person'] ] },
+    { title: 'Have and want', notes: [
+      ['p', '有 means “to have”. Its negative uses 没, never 不: 没有.'],
+      ['ex', '我没有', 'wǒ méiyǒu', "I don't have (it)"],
+      ['p', '要 is a direct “want”; 想 is a softer “would like”.'],
+      ['ex', '我想要这个', 'wǒ xiǎng yào zhège', "I'd like this one"],
+      ['p', '这 is “this”, 那 is “that”.'] ] },
+    { title: 'Numbers 1–5', notes: [
+      ['p', 'To count things, put a measure word between the number and the noun. 个 is the general one.'],
+      ['ex', '三个人', 'sān ge rén', 'three people'], ['ex', '这个', 'zhège', 'this one'],
+      ['p', 'Before 个, “two” is usually 两 liǎng, not 二: 两个.'] ] },
+    { title: 'Numbers 6–10', notes: [
+      ['p', 'Bigger numbers are built like a sum: 十一 = 10 + 1, 二十 = 2 × 10.'],
+      ['ex', '十一', 'shíyī', '11'], ['ex', '二十', 'èrshí', '20'], ['ex', '九十九', 'jiǔshíjiǔ', '99'],
+      ['p', '块 is how people say “yuan” (money) in everyday speech.'], ['ex', '十块', 'shí kuài', 'ten yuan'] ] },
+    { title: 'Shopping', notes: [
+      ['p', '多少钱 is the question you will use most when buying something.'],
+      ['ex', '这个多少钱？', 'zhège duōshao qián?', 'How much is this?'],
+      ['p', '太 … 了 means “too …”.'], ['ex', '太贵了！', 'tài guì le!', 'Too expensive!'] ] },
+    { title: 'Family and 的', notes: [
+      ['p', '的 works like English “’s”: owner + 的 + thing.'],
+      ['ex', '我的书', 'wǒ de shū', 'my book'], ['ex', '老师的名字', 'lǎoshī de míngzi', "the teacher's name"],
+      ['p', 'For close people you can drop 的.'], ['ex', '我妈妈', 'wǒ māma', 'my mom'] ] },
+    { title: 'Food and drink', notes: [
+      ['p', 'Basic order is the same as English: who + does + what.'],
+      ['ex', '我喝茶', 'wǒ hē chá', 'I drink tea'],
+      ['p', '吃饭 (eat + meal) is how you say “have a meal”.'], ['ex', '吃饭', 'chī fàn', 'to eat (a meal)'] ] },
+    { title: 'Places', notes: [
+      ['p', '在 + place = to be at a place.'], ['ex', '我在家', 'wǒ zài jiā', "I'm at home"],
+      ['p', '去 + place = to go there. No word for “to” is needed.'], ['ex', '我去学校', 'wǒ qù xuéxiào', "I'm going to school"],
+      ['p', '哪儿 (where) sits where the place would be.'], ['ex', '你在哪儿？', 'nǐ zài nǎr?', 'Where are you?'] ] },
+    { title: 'Time', notes: [
+      ['p', 'Time words go before the verb, never at the end.'],
+      ['ex', '我明天去', 'wǒ míngtiān qù', "I'm going tomorrow"],
+      ['p', 'Telling the time: number + 点.'], ['ex', '三点', 'sān diǎn', "three o'clock"] ] },
+    { title: 'Can and like', notes: [
+      ['p', '会 = can, for skills you learned.'], ['ex', '我会说中文', 'wǒ huì shuō Zhōngwén', 'I can speak Chinese'],
+      ['p', '也 (also) goes right before the verb.'], ['ex', '我也喜欢', 'wǒ yě xǐhuan', 'I like it too'] ] },
+    { title: 'We, you all, they', notes: [
+      ['p', 'Add 们 to make people plural.'], ['ex', '我们', 'wǒmen', 'we'], ['ex', '他们', 'tāmen', 'they'],
+      ['p', '都 (all) goes before the verb.'], ['ex', '我们都是学生', 'wǒmen dōu shì xuésheng', 'we are all students'] ] },
+    { title: 'Able and allowed', notes: [
+      ['p', '能 = able to (possible); 可以 = allowed to (may).'],
+      ['ex', '我可以看吗？', 'wǒ kěyǐ kàn ma?', 'May I look?'],
+      ['p', '看 covers look, watch and read.'], ['ex', '看书', 'kàn shū', 'read a book'] ] },
+    { title: 'Big and small', notes: [
+      ['p', 'Describing words follow the subject directly, usually with 很.'],
+      ['ex', '你家很大', 'nǐ jiā hěn dà', 'your home is big'],
+      ['p', '对 means “correct”; 对不起 means “sorry”.'] ] },
+    { title: 'Polite words', notes: [
+      ['p', '请 + verb = please (do it).'], ['ex', '请坐', 'qǐng zuò', 'please sit'],
+      ['p', 'Verb + 一下 makes a request softer and shorter.'], ['ex', '等一下', 'děng yíxià', 'wait a moment'] ] },
+    { title: 'Work', notes: [
+      ['p', '没 negates the past and “having”.'], ['ex', '我没有时间', 'wǒ méiyǒu shíjiān', "I don't have time"],
+      ['p', '还 = still, before the verb.'], ['ex', '我还在工作', 'wǒ hái zài gōngzuò', "I'm still working"] ] },
+    { title: 'Weather and feelings', notes: [
+      ['p', '怎么样 at the end asks “how is …?”'], ['ex', '今天天气怎么样？', 'jīntiān tiānqì zěnmeyàng?', "How's the weather today?"],
+      ['p', '觉得 = to think, to feel (an opinion).'], ['ex', '我觉得很冷', 'wǒ juéde hěn lěng', 'I feel cold'] ] },
+    { title: 'Getting around', notes: [
+      ['p', '坐 + vehicle = to take it.'], ['ex', '坐飞机', 'zuò fēijī', 'take a plane'],
+      ['p', '回家 = go home.'], ['ex', '我回家', 'wǒ huí jiā', "I'm going home"] ] },
+    { title: 'Together', notes: [
+      ['p', '吧 at the end makes a suggestion: “let’s …”.'], ['ex', '我们走吧', 'wǒmen zǒu ba', "let's go"],
+      ['p', '和 (and) only joins nouns, not sentences.'], ['ex', '我和你', 'wǒ hé nǐ', 'you and me'] ] },
+  ];
+
   const course = [
-    { kind: 'tones', items: [1, 2, 3, 4].map((t) => ({ id: 't' + t, kind: 'tone', tone: t, hz: TONES[t][0][0], py: TONES[t].slice(0, 3).map((x) => x[1]).join(' · ') })) },
-    { kind: 'pairs', items: [['中国', 'Zhōngguó', '12', 'China'], ['老师', 'lǎoshī', '31', 'teacher'], ['学校', 'xuéxiào', '24', 'school'], ['再见', 'zàijiàn', '44', 'goodbye']]
+    { kind: 'tones', ...LEARN_TONES, items: [1, 2, 3, 4].map((t) => ({ id: 't' + t, kind: 'tone', tone: t, hz: TONES[t][0][0], py: TONES[t].slice(0, 3).map((x) => x[1]).join(' · ') })) },
+    { kind: 'pairs', ...LEARN_PAIRS, items: [['中国', 'Zhōngguó', '12', 'China'], ['老师', 'lǎoshī', '31', 'teacher'], ['学校', 'xuéxiào', '24', 'school'], ['再见', 'zàijiàn', '44', 'goodbye']]
       .map(([hz, py, p, en]) => ({ id: 'tp:' + hz, kind: 'pair', pattern: p, hz, py, en })) },
     // after every 5 word lessons: a test day over everything learned so far
     ...WORDS.flatMap((items, i) => [{
-      kind: 'words',
+      kind: 'words', ...LEARN[i],
       items: items.map(([hz, py, en, x]) => Array.isArray(x)
         ? { id: 's:' + hz, kind: 'sentence', hz, py, en, words: x }
         : { id: hz, kind: 'word', hz, py, en, hint: x || null }),
-    }, ...((i + 1) % 5 === 0 ? [{ kind: 'test', items: [] }] : [])]),
+    }, ...((i + 1) % 5 === 0 ? [{ kind: 'test', title: 'Test', notes: [], items: [] }] : [])]),
   ];
   course.forEach((l, n) => l.items.forEach((i) => { i.lesson = n; }));
   window.MIFTAH = { course, TONES, PAIRS };

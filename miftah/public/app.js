@@ -37,6 +37,8 @@ const SPEAKER = '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 
 const ICON = {
   speak: svg(SPEAKER), speakLg: svg(SPEAKER, 44, 1.4),
   close: svg('<path d="M6 6l12 12M18 6L6 18"/>', 22, 1.8),
+  speakSm: svg(SPEAKER, 22, 1.6),
+  chev: svg('<path d="M9 5l7 7-7 7"/>', 18, 1.8),
   back: svg('<path d="M15 5l-7 7 7 7"/>', 24, 1.8),
   check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 34, 1.8),
   cross: svg('<path d="M7 7l10 10M17 7L7 17"/>', 34, 1.8),
@@ -65,6 +67,7 @@ let me = null;
 let screen = 'home';
 let ticker = null;
 let S = null;
+let learnTarget = null; // which lesson the learning page shows
 
 /* ---------- server sync ---------- */
 async function api(method, path, body, keepalive = false) {
@@ -99,7 +102,7 @@ function flush(keepalive = false) {
 }
 // The lesson clock only runs while the lesson is on screen.
 addEventListener('visibilitychange', () => {
-  if (screen === 'lesson' && S && !S.free) { if (document.hidden) pauseClock(); else runClock(); }
+  if ((screen === 'lesson' && S && !S.free) || (screen === 'learn' && learnTarget && learnTarget.today)) { if (document.hidden) pauseClock(); else runClock(); }
   if (document.hidden && dirty) flush(true);
 });
 addEventListener('pagehide', () => { if (screen === 'lesson' && S && !S.free) pauseClock(); if (dirty) flush(true); });
@@ -203,7 +206,12 @@ function startSession() {
   P.days[today] = P.days[today] || { done: false, n: 0 }; // learning ahead keeps today green
   save(0);
   try { actx ||= new (window.AudioContext || window.webkitAudioContext)(); actx.resume?.(); } catch { /* optional */ }
-  openLesson();
+  const k = lessonKind(P.session.lesson);
+  if (k === 'test' || k === 'review') return openLesson();
+  runClock();
+  learnTarget = { n: P.session.lesson, today: true };
+  screen = 'learn';
+  render();
 }
 
 function buildPath(n) {
@@ -444,17 +452,23 @@ function homeView() {
   app.innerHTML = `${header()}<main class="stage home">
       <div class="day">Day ${dayIndex()}</div>
       ${glyph}
+      ${!done && COURSE[active ? P.session.lesson : P.lesson] ? `<div class="home-title">${esc(COURSE[active ? P.session.lesson : P.lesson].title)}</div>` : ''}
       <div class="actions">${main}${second}</div>
       ${startKey() ? weekStrip() : ''}
     </main>`;
   bindHeader();
-  $('#go')?.addEventListener('click', () => (active ? openLesson() : startSession()));
+  $('#go')?.addEventListener('click', () => {
+    if (!active) return startSession();
+    const k = lessonKind(P.session.lesson);
+    if (S && !S.free && S.date === P.session.date || k === 'test' || k === 'review') return openLesson();
+    runClock(); learnTarget = { n: P.session.lesson, today: true }; screen = 'learn'; render();
+  });
   $('#rev')?.addEventListener('click', () => { screen = 'review'; render(); });
   $('#cal')?.addEventListener('click', () => { screen = 'journey'; render(); });
 }
 
 const backBar = () => `<div class="lessonbar plain"><div class="row"><button class="close" id="back" aria-label="Home">${ICON.back}</button><span></span><span></span></div></div>`;
-const bindBack = () => $('#back').addEventListener('click', () => { synth?.cancel(); screen = 'home'; render(); });
+const bindBack = () => $('#back').addEventListener('click', () => { synth?.cancel(); if (screen === 'learn' && learnTarget && learnTarget.today) pauseClock(); screen = learnTarget && !learnTarget.today ? 'review' : 'home'; learnTarget = null; render(); });
 
 function journeyView() {
   app.innerHTML = `${backBar()}<main class="stage">${calendar()}</main>`;
@@ -467,6 +481,43 @@ function endView() {
   $('#ok').addEventListener('click', () => { screen = 'home'; render(); });
 }
 
+const lessonsDone = () => COURSE.map((l, n) => n).filter((n) => n < P.lesson + (sessionOpen() ? 1 : 0) && COURSE[n].kind !== 'test');
+
+/* Learning page: explanation + every word, read before practising. */
+function noteHTML(n) {
+  const [type, a, b, c] = n;
+  if (type === 'p') return `<p class="ln-p">${esc(a)}</p>`;
+  if (type === 'h') return `<h3 class="ln-h">${esc(a)}</h3>`;
+  if (type === 'tone') return `<div class="ln-tone"><span class="ln-glyph">${contour(a, 46)}</span><span>${esc(b)}</span><button class="mini" data-tone="${a}" aria-label="Play">${ICON.speakSm}</button></div>`;
+  return `<div class="ln-ex"><div><span class="ln-hz" lang="zh-CN">${esc(a)}</span><span class="ln-py">${esc(b)}</span><span class="ln-en">${esc(c)}</span></div><button class="mini" data-say="${esc(a)}" aria-label="Play">${ICON.speakSm}</button></div>`;
+}
+function learnView() {
+  const t = learnTarget || { n: P.lesson };
+  const L = COURSE[t.n];
+  const words = L.items.filter((i) => i.kind === 'word');
+  const sent = L.items.find((i) => i.kind === 'sentence');
+  app.innerHTML = `${backBar()}<main class="learn">
+      <div class="ln-day">${esc(t.today ? 'Day ' + dayIndex() : '')}</div>
+      <h1 class="ln-title">${esc(L.title)}</h1>
+      <section class="ln-notes">${L.notes.map(noteHTML).join('')}</section>
+      ${words.length ? `<h3 class="ln-h">Words</h3><div class="ln-words">${words.map((w) => `
+        <div class="ln-word"><div class="ln-big" lang="zh-CN">${esc(w.hz)}</div>
+          <div class="ln-info"><div class="ln-py2">${esc(w.py)}</div>${toneRow(w.py)}<div class="ln-en">${esc(w.en)}</div>${w.hint ? `<div class="hint">${esc(w.hint)}</div>` : ''}</div>
+          <button class="mini" data-say="${esc(w.hz)}" aria-label="Play">${ICON.speakSm}</button></div>`).join('')}</div>` : ''}
+      ${sent ? `<h3 class="ln-h">Sentence</h3>${noteHTML(['ex', sent.hz, sent.py, sent.en])}` : ''}
+      ${t.today ? '<button class="btn ln-go" id="practice">Practice</button>' : ''}
+    </main>`;
+  bindBack();
+  app.querySelectorAll('[data-say]').forEach((b) => playBtn(b, b.dataset.say, false));
+  app.querySelectorAll('[data-tone]').forEach((b) => b.addEventListener('click', () => {
+    const ex = TONES[+b.dataset.tone]; let k = 0;
+    const play = () => { say(ex[k][0], true); k++; if (k < 3) setTimeout(play, 1100); };
+    play();
+  }));
+  $('#practice')?.addEventListener('click', () => { learnTarget = null; openLesson(); });
+  window.scrollTo(0, 0);
+}
+
 /* Review: every learned word as a tile (tap = hear + see), and a short untimed practice. */
 function reviewView() {
   const learned = COURSE.flatMap((l) => l.items).filter((i) => P.items[i.id]);
@@ -476,6 +527,7 @@ function reviewView() {
   app.innerHTML = `${backBar()}
     <main class="revwrap">
       <button class="btn" id="practice">Practice</button>
+      ${lessonsDone().length ? `<div class="lessons">${lessonsDone().map((n) => `<button class="lesson-row" data-lesson="${n}"><span>${esc(COURSE[n].title)}</span>${ICON.chev}</button>`).join('')}</div>` : ''}
       ${tones.length ? `<div class="tiles tones-row">${tones.map((t) => `<button class="tile" data-tone="${t.tone}" aria-label="Tone ${t.tone}">${contour(t.tone, 40)}</button>`).join('')}</div>` : ''}
       <div class="tiles">${words.map((w) => `<button class="tile" data-id="${esc(w.id)}" lang="zh-CN">${esc(w.hz)}</button>`).join('')}</div>
       ${sents.length ? `<div class="srows">${sents.map((w) => `<button class="srow" data-id="${esc(w.id)}" lang="zh-CN">${esc(w.hz)}</button>`).join('')}</div>` : ''}
@@ -487,6 +539,7 @@ function reviewView() {
     const play = () => { say(ex[k][0], true); k++; if (k < 3) setTimeout(play, 1100); };
     play();
   }));
+  app.querySelectorAll('[data-lesson]').forEach((b) => b.addEventListener('click', () => { learnTarget = { n: +b.dataset.lesson, today: false }; screen = 'learn'; render(); }));
   app.querySelectorAll('[data-id]').forEach((b) => b.addEventListener('click', () => {
     const it = ITEMS[b.dataset.id];
     say(it.hz);
@@ -728,6 +781,7 @@ function render() {
   if (screen === 'end') return endView();
   if (screen === 'review') return reviewView();
   if (screen === 'journey') return journeyView();
+  if (screen === 'learn') return learnView();
   screen = 'home';
   homeView();
 }
