@@ -226,3 +226,7 @@ button.mark { padding: 0; }
 
 [hidden] { display: none !important; }
 .close.fin { color: var(--ok); justify-self: end; }
+
+.journey + .next-lesson { margin-top: 44px; max-width: 340px; }
+.home .next-lesson + .review-link { margin-top: 22px; }
+.tones-row { margin-bottom: 10px; }

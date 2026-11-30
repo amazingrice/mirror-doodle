@@ -196,9 +196,8 @@ const lessonKind = (n) => (n >= 0 && n < COURSE.length ? COURSE[n].kind : 'revie
 
 function startSession() {
   const today = dateKey();
-  if (P.days[today] && P.days[today].done) return;
   P.session = { date: today, spent: 0, since: null, lesson: P.lesson < COURSE.length ? P.lesson : -1 };
-  P.days[today] = { done: false, n: 0 };
+  P.days[today] = P.days[today] || { done: false, n: 0 }; // learning ahead keeps today green
   save(0);
   try { actx ||= new (window.AudioContext || window.webkitAudioContext)(); actx.resume?.(); } catch { /* optional */ }
   openLesson();
@@ -413,24 +412,15 @@ function homeView() {
   const active = sessionOpen();
   const done = P.days[today] && P.days[today].done;
   const glyph = lessonKind(active ? P.session.lesson : P.lesson) === 'test' ? '考' : '学';
-  const canReview = Object.keys(P.items).some((id) => ITEMS[id] && ITEMS[id].kind === 'word');
+  const canReview = Object.keys(P.items).some((id) => ITEMS[id]);
   const review = canReview ? '<button class="link review-link" id="rev">Review</button>' : '';
   let body;
-  if (done) body = `${calendar()}<div class="next-in" id="next"></div>${review}`;
+  if (done && !active) body = `${calendar()}<button class="btn next-lesson" id="go">Next lesson</button>${review}`;
   else body = `<div class="day">Day ${dayNo}</div><div class="home-han" lang="zh-CN">${glyph}</div><button class="btn" id="go">${active ? 'Continue' : 'Start'}</button>${review}`;
   app.innerHTML = `${header()}<main class="stage home">${body}</main>`;
   bindHeader();
   $('#go')?.addEventListener('click', () => (active ? openLesson() : startSession()));
   $('#rev')?.addEventListener('click', () => { screen = 'review'; render(); });
-  if (done) {
-    const tick = () => {
-      const mid = new Date(); mid.setHours(24, 0, 0, 0);
-      const sec = Math.max(0, Math.floor((mid - Date.now()) / 1000));
-      const el = $('#next'); if (el) el.textContent = `${pad(Math.floor(sec / 3600))}:${pad(Math.floor(sec / 60) % 60)}:${pad(sec % 60)}`;
-      if (sec === 0) render();
-    };
-    tick(); ticker = setInterval(tick, 1000);
-  }
 }
 
 function endView() {
@@ -441,17 +431,24 @@ function endView() {
 
 /* Review: every learned word as a tile (tap = hear + see), and a short untimed practice. */
 function reviewView() {
-  const learned = COURSE.flatMap((l) => l.items).filter((i) => P.items[i.id] && (i.kind === 'word' || i.kind === 'sentence'));
-  const words = learned.filter((i) => i.kind === 'word');
+  const learned = COURSE.flatMap((l) => l.items).filter((i) => P.items[i.id]);
+  const tones = learned.filter((i) => i.kind === 'tone');
+  const words = learned.filter((i) => i.kind === 'word' || i.kind === 'pair');
   const sents = learned.filter((i) => i.kind === 'sentence');
   app.innerHTML = `<div class="lessonbar plain"><div class="row"><button class="close" id="x" aria-label="Back">${ICON.close}</button><span></span><span></span></div></div>
     <main class="revwrap">
       <button class="btn" id="practice">Practice</button>
+      ${tones.length ? `<div class="tiles tones-row">${tones.map((t) => `<button class="tile" data-tone="${t.tone}" aria-label="Tone ${t.tone}">${contour(t.tone, 40)}</button>`).join('')}</div>` : ''}
       <div class="tiles">${words.map((w) => `<button class="tile" data-id="${esc(w.id)}" lang="zh-CN">${esc(w.hz)}</button>`).join('')}</div>
       ${sents.length ? `<div class="srows">${sents.map((w) => `<button class="srow" data-id="${esc(w.id)}" lang="zh-CN">${esc(w.hz)}</button>`).join('')}</div>` : ''}
     </main><div id="sheet"></div>`;
   $('#x').addEventListener('click', () => { screen = 'home'; render(); });
   $('#practice').addEventListener('click', openFree);
+  app.querySelectorAll('[data-tone]').forEach((b) => b.addEventListener('click', () => {
+    const ex = TONES[+b.dataset.tone]; let k = 0;
+    const play = () => { say(ex[k][0], true); k++; if (k < 3) setTimeout(play, 1100); };
+    play();
+  }));
   app.querySelectorAll('[data-id]').forEach((b) => b.addEventListener('click', () => {
     const it = ITEMS[b.dataset.id];
     say(it.hz);
