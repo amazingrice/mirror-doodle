@@ -51,6 +51,25 @@ const wrangler = (...args) =>
     cwd: ROOT, stdio: 'inherit', env: { ...process.env, CLOUDFLARE_API_TOKEN: TOKEN, CLOUDFLARE_ACCOUNT_ID: ACCOUNT },
   });
 
+// 0. Preflight: check the token has every permission we need before changing anything
+step('Checking API token permissions');
+{
+  const zones = await cf('GET', `/zones?name=${ZONE_NAME}&account.id=${ACCOUNT}`).catch(() => null);
+  const probes = [
+    ['Account · Cloudflare Pages · Edit', `/accounts/${ACCOUNT}/pages/projects`],
+    ['Account · D1 · Edit', `/accounts/${ACCOUNT}/d1/database?per_page=1`],
+    ['Zone · Zone · Read', `/zones?name=${ZONE_NAME}`],
+    ...(zones && zones[0] ? [['Zone · DNS · Edit', `/zones/${zones[0].id}/dns_records?per_page=1`]] : []),
+  ];
+  const missing = [];
+  for (const [label, url] of probes) { try { await cf('GET', url); } catch (e) { if (e.status === 401 || e.status === 403) missing.push(label); else throw e; } }
+  if (missing.length) {
+    console.error(`  ✗ The API token is missing: ${missing.join(', ')}\n    Edit the token in Cloudflare (My Profile → API Tokens → Edit) and add them, then re-run.`);
+    process.exit(2);
+  }
+  console.log('  ✓ all required permissions present');
+}
+
 // 1. D1 database ------------------------------------------------------------
 step(`D1 database "${DB_NAME}"`);
 let dbs = await cf('GET', `/accounts/${ACCOUNT}/d1/database?name=${encodeURIComponent(DB_NAME)}`);
