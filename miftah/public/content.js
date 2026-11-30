@@ -83,6 +83,68 @@
   ];
 
 
+
+  // One short dialogue per word lesson, built from known words (tap any word for its meaning).
+  // Line: [speaker, 'space separated words', english]. q: [question, right answer, wrong, wrong].
+  // x: words not taught yet, with [pinyin, english].
+  const DIALOGUES = [
+    { lines: [['A', '你好 ！', 'Hello!'], ['B', '你好 ！ 你好 吗 ？', 'Hello! How are you?'], ['A', '好 ， 谢谢 ！', 'Good, thanks!']],
+      q: [['How is A?', 'Good, thanks', 'Not well', 'Tired'], ['What does B ask?', 'How are you?', 'What is your name?', 'Where are you going?']] },
+    { lines: [['A', '你好 吗 ？', 'How are you?'], ['B', '我 很 好 ， 谢谢 。 她 好 吗 ？', "I'm well, thanks. How is she?"], ['A', '她 不 好 。', "She's not well."], ['B', '再见 ！', 'Goodbye!'], ['A', '再见 ！', 'Goodbye!']],
+      q: [['How is B?', 'Well', 'Not well', 'Busy'], ['How is she?', 'Not well', 'Very well', 'Happy']] },
+    { lines: [['A', '你好 ！ 你 叫 什么 名字 ？', "Hi! What's your name?"], ['B', '我 叫 李明 。 你 呢 ？', "I'm Li Ming. And you?"], ['A', '我 叫 马克 。', "I'm Mark."], ['B', '你 是 中国 人 吗 ？', 'Are you Chinese?'], ['A', '不 是 。 你 呢 ？', 'No. And you?'], ['B', '我 是 中国 人 。', "I'm Chinese."]],
+      x: { 李明: ['Lǐ Míng', 'Li Ming (a name)'], 马克: ['Mǎkè', 'Mark'] },
+      q: [["What is B's name?", 'Li Ming', 'Mark', 'Wang'], ['Who is Chinese?', 'Li Ming', 'Mark', 'Both']] },
+    { lines: [['A', '你 要 什么 ？', 'What do you want?'], ['B', '我 要 茶 。 你 呢 ？', 'I want tea. And you?'], ['A', '我 不 要 茶 ， 我 想 要 水 。', "I don't want tea, I'd like water."], ['B', '我 没有 水 。', "I don't have water."]],
+      x: { 茶: ['chá', 'tea'], 水: ['shuǐ', 'water'] },
+      q: [['What does B want?', 'Tea', 'Water', 'Nothing'], ["What doesn't B have?", 'Water', 'Tea', 'Money']] },
+    { lines: [['A', '你 要 几 个 ？', 'How many do you want?'], ['B', '我 要 三 个 。', 'I want three.'], ['A', '三 个 ？', 'Three?'], ['B', '不 是 ， 四 个 ！', 'No, four!']],
+      x: { 几: ['jǐ', 'how many'] },
+      q: [['How many does B want in the end?', 'Four', 'Three', 'Five'], ['What did A hear first?', 'Three', 'Two', 'Four']] },
+    { lines: [['A', '你 有 钱 吗 ？', 'Do you have money?'], ['B', '我 有 十 块 。 你 呢 ？', 'I have ten yuan. And you?'], ['A', '我 有 八 块 。', 'I have eight yuan.'], ['B', '我们 有 十八 块 ！', 'We have eighteen yuan!']],
+      x: { 十八: ['shíbā', 'eighteen'], 钱: ['qián', 'money'], 我们: ['wǒmen', 'we'] },
+      q: [['How much does B have?', '10 yuan', '8 yuan', '18 yuan'], ['How much do they have together?', '18 yuan', '10 yuan', '2 yuan']] },
+    { lines: [['A', '这 个 多少 钱 ？', 'How much is this?'], ['B', '九十 块 。', 'Ninety yuan.'], ['A', '太 贵 了 ！ 那 个 呢 ？', 'Too expensive! And that one?'], ['B', '那 个 三十 块 。', 'That one is thirty yuan.'], ['A', '好 ， 我 买 那 个 。', "OK, I'll buy that one."]],
+      x: { 九十: ['jiǔshí', 'ninety'], 三十: ['sānshí', 'thirty'], 了: ['le', '(change / emphasis)'] },
+      q: [['How much is this one?', '90 yuan', '30 yuan', '9 yuan'], ['What does A buy?', 'That one', 'This one', 'Nothing']] },
+    { lines: [['A', '她 是 谁 ？', 'Who is she?'], ['B', '她 是 我 妈妈 。', 'She is my mom.'], ['A', '他 呢 ？', 'And him?'], ['B', '他 是 我 的 老师 。', 'He is my teacher.']],
+      x: { 谁: ['shéi', 'who'] },
+      q: [['Who is she?', "B's mom", "B's sister", "B's teacher"], ['Who is he?', "B's teacher", "B's dad", "B's friend"]] },
+    { lines: [['A', '你 想 吃 什么 ？', 'What would you like to eat?'], ['B', '我 想 吃 饭 。 你 呢 ？', "I'd like a meal. And you?"], ['A', '我 不 吃 ， 我 想 喝 咖啡 。', "I won't eat, I'd like coffee."], ['B', '好 ， 我 喝 茶 。', "OK, I'll have tea."]],
+      q: [['What does A want?', 'Coffee', 'Tea', 'A meal'], ['What does B drink?', 'Tea', 'Coffee', 'Water']] },
+    { lines: [['A', '你 去 哪儿 ？', 'Where are you going?'], ['B', '我 去 学校 。 你 呢 ？', 'To school. And you?'], ['A', '我 去 朋友 家 。', "To a friend's home."], ['B', '你 朋友 家 在 哪儿 ？', "Where is your friend's home?"], ['A', '在 北京 。', 'In Beijing.']],
+      x: { 北京: ['Běijīng', 'Beijing'] },
+      q: [['Where is B going?', 'School', 'Home', 'Beijing'], ["Where is the friend's home?", 'Beijing', 'At the school', 'Here']] },
+    { lines: [['A', '现在 几 点 ？', 'What time is it?'], ['B', '现在 三 点 。', "It's three o'clock."], ['A', '你 今天 去 学校 吗 ？', 'Are you going to school today?'], ['B', '不 去 ， 我 明天 去 。', "No, I'm going tomorrow."]],
+      q: [['What time is it?', '3:00', '4:00', '10:00'], ['When does B go to school?', 'Tomorrow', 'Today', 'Yesterday']] },
+    { lines: [['A', '你 会 说 中文 吗 ？', 'Can you speak Chinese?'], ['B', '我 会 说 一点 。', 'I can speak a little.'], ['A', '你 喜欢 中文 吗 ？', 'Do you like Chinese?'], ['B', '很 喜欢 ！ 你 也 喜欢 吗 ？', 'Very much! Do you like it too?'], ['A', '我 也 喜欢 。', 'I like it too.']],
+      x: { 一点: ['yìdiǎn', 'a little'] },
+      q: [['How much Chinese can B speak?', 'A little', 'None', 'A lot'], ['Does A like Chinese?', 'Yes', 'No', "Doesn't say"]] },
+    { lines: [['A', '他们 是 谁 ？', 'Who are they?'], ['B', '他们 是 我 的 朋友 。', 'They are my friends.'], ['A', '他们 都 是 学生 吗 ？', 'Are they all students?'], ['B', '都 是 。', 'All of them.'], ['A', '他们 来 吗 ？', 'Are they coming?'], ['B', '来 ！', 'Yes!']],
+      q: [['Who are they?', "B's friends", 'Teachers', "B's family"], ['Are they students?', 'All of them', 'Some of them', 'None']] },
+    { lines: [['A', '我 可以 看 你 的 书 吗 ？', 'May I look at your book?'], ['B', '可以 。', 'Yes, you may.'], ['A', '你 看 电影 吗 ？', 'Do you watch movies?'], ['B', '我 很 喜欢 看 中国 电影 。', 'I really like Chinese movies.']],
+      q: [['What does A want to look at?', "B's book", 'A movie', 'Tea'], ['What does B like?', 'Chinese movies', 'Books', 'Music']] },
+    { lines: [['A', '你 家 大 吗 ？', 'Is your home big?'], ['B', '不 大 ， 很 小 。', "Not big, it's small."], ['A', '我 家 也 很 小 。', 'My home is small too.'], ['B', '对 ！ 小 家 很 好 。', 'Right! A small home is nice.']],
+      q: [["How is B's home?", 'Small', 'Big', 'Far away'], ["How is A's home?", 'Small too', 'Big', 'In China']] },
+    { lines: [['A', '请 坐 ！', 'Please sit!'], ['B', '谢谢 ！', 'Thanks!'], ['A', '请 等 一下 。', 'Please wait a moment.'], ['B', '没关系 。', 'No problem.'], ['A', '这 是 你 的 茶 。', "Here's your tea."], ['B', '谢谢 ！', 'Thank you!'], ['A', '不客气 。', "You're welcome."]],
+      x: { 坐: ['zuò', 'to sit'] },
+      q: [['What does A give B?', 'Tea', 'Coffee', 'Water'], ['What does B say to "wait a moment"?', 'No problem', 'Sorry', 'Goodbye']] },
+    { lines: [['A', '你 今天 忙 吗 ？', 'Are you busy today?'], ['B', '很 忙 ， 我 还 在 工作 。', "Very. I'm still working."], ['A', '你 累 吗 ？', 'Are you tired?'], ['B', '很 累 。 我 没有 时间 吃 饭 。', "Very. I have no time to eat."]],
+      q: [['What is B doing?', 'Still working', 'Eating', 'Sleeping'], ["What doesn't B have time for?", 'Eating', 'Work', 'Movies']] },
+    { lines: [['A', '今天 天气 怎么样 ？', "How's the weather today?"], ['B', '很 热 。', 'Hot.'], ['A', '明天 呢 ？', 'And tomorrow?'], ['B', '明天 下雨 ， 很 冷 。', 'Rain tomorrow, and cold.'], ['A', '我 觉得 下雨 很 好 。', 'I think rain is nice.']],
+      x: { 下雨: ['xià yǔ', 'to rain'] },
+      q: [['How is the weather today?', 'Hot', 'Cold', 'Rainy'], ['How will tomorrow be?', 'Rainy and cold', 'Hot', 'Sunny']] },
+    { lines: [['A', '你 怎么 回 家 ？', 'How are you getting home?'], ['B', '我 坐 车 回 家 。 你 呢 ？', 'By car. And you?'], ['A', '我 走 路 回 家 。', "I'm walking home."], ['B', '你 家 不 远 吗 ？', "Isn't your home far?"], ['A', '不 远 。', 'Not far.']],
+      x: { 怎么: ['zěnme', 'how'], 远: ['yuǎn', 'far'] },
+      q: [['How does B get home?', 'By car', 'Walking', 'By plane'], ['How does A get home?', 'Walking', 'By car', 'By plane']] },
+    { lines: [['A', '我们 一起 去 吃 饭 吧 ！', "Let's go eat together!"], ['B', '好的 ！ 去 哪儿 ？', 'OK! Where?'], ['A', '去 那儿 吧 。', "Let's go there."], ['B', '走 吧 ！', "Let's go!"]],
+      x: { 那儿: ['nàr', 'there'] },
+      q: [['What do they plan?', 'To eat together', 'To study', 'To go home'], ["What is B's answer?", 'OK', 'No', 'Maybe later']] },
+  ];
+
+  // Simplified → Traditional for every character in the course that differs.
+  const TRAD = Object.fromEntries('妈媽马馬骂罵吗嗎谢謝绿綠国國师師见見么麼学學这這个個两兩块塊钱錢贵貴买買东東书書饭飯儿兒现現几幾会會说說欢歡们們门門谁誰来來听聽电電对對请請关關系係气氣时時间間还還样樣觉覺热熱兴興飞飛机機车車认認识識爱愛习習条條视視脑腦没沒点點远遠讠言钅金饣食戋戔兑兌面麵'.match(/../g).map((p) => [p[0], p[1]]));
+
   // Learning pages: a short explanation for each lesson, read before practice.
   // ['p', text]  paragraph      ['ex', hanzi, pinyin, english]  example with audio
   // ['tone', n, text]  tone row  ['h', text]  small heading
@@ -209,12 +271,12 @@
       .map(([hz, py, p, en]) => ({ id: 'tp:' + hz, kind: 'pair', pattern: p, hz, py, en })) },
     // after every 5 word lessons: a test day over everything learned so far
     ...WORDS.flatMap((items, i) => [{
-      kind: 'words', ...LEARN[i],
+      kind: 'words', ...LEARN[i], dialogue: DIALOGUES[i],
       items: items.map(([hz, py, en, x]) => Array.isArray(x)
         ? { id: 's:' + hz, kind: 'sentence', hz, py, en, words: x }
         : { id: hz, kind: 'word', hz, py, en, hint: x || null }),
     }, ...((i + 1) % 5 === 0 ? [{ kind: 'test', title: 'Test', notes: [], items: [] }] : [])]),
   ];
   course.forEach((l, n) => l.items.forEach((i) => { i.lesson = n; }));
-  window.MIFTAH = { course, TONES, PAIRS };
+  window.MIFTAH = { course, TONES, PAIRS, TRAD };
 })();

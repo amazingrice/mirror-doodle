@@ -15,11 +15,45 @@
    Days 1–2 train hearing tones (perceptual training with feedback).
    ========================================================================= */
 
-const { course: COURSE, TONES, PAIRS } = window.MIFTAH;
+const { course: COURSE, TONES, PAIRS, TRAD } = window.MIFTAH;
+
+// Simplified / Traditional: chosen in onboarding, applied to every displayed character.
+// Item ids stay in simplified form so saved progress works with either script.
+const SCRIPT = (() => { try { return localStorage.getItem('miftah:script') || 'simp'; } catch { return 'simp'; } })();
+const zh = (t) => (SCRIPT === 'trad' ? String(t).replace(/./gu, (c) => TRAD[c] || c) : t);
+if (SCRIPT === 'trad') {
+  COURSE.forEach((l) => {
+    l.items.forEach((i) => { i.hz = zh(i.hz); if (i.words) i.words = i.words.map(zh); if (i.hint) i.hint = zh(i.hint); });
+    (l.notes || []).forEach((n) => { if (n[0] === 'ex') n[1] = zh(n[1]); else if (n[0] === 'p' || n[0] === 'h') n[1] = zh(n[1]); });
+    if (l.dialogue) {
+      l.dialogue.lines.forEach((ln) => { ln[1] = zh(ln[1]); });
+      if (l.dialogue.x) l.dialogue.x = Object.fromEntries(Object.entries(l.dialogue.x).map(([k, v]) => [zh(k), v]));
+    }
+  });
+  Object.values(TONES).forEach((arr) => arr.forEach((x) => { x[0] = zh(x[0]); }));
+  PAIRS.forEach((x) => { x[0] = zh(x[0]); });
+}
 const ITEMS = Object.fromEntries(COURSE.flatMap((l) => l.items).map((i) => [i.id, i]));
+// word lookup by displayed characters, and an example sentence for each word
+const BYHZ = Object.fromEntries(COURSE.flatMap((l) => l.items).filter((i) => i.kind === 'word').map((i) => [i.hz, i]));
+const PUNCT = /^[！？，。!?,.]$/;
+function tokInfo(t, x) { if (BYHZ[t]) return { py: BYHZ[t].py, en: BYHZ[t].en }; if (x && x[t]) return { py: x[t][0], en: x[t][1] }; return null; }
+function linePinyin(tokens, x) {
+  let out = '';
+  tokens.forEach((t) => { if (PUNCT.test(t)) out += t.replace('，', ',').replace('。', '.').replace('？', '?').replace('！', '!'); else { const i = tokInfo(t, x); out += (out ? ' ' : '') + (i ? i.py : ''); } });
+  return out;
+}
+const EXAMPLES = [];
+COURSE.forEach((l) => {
+  (l.notes || []).forEach((n) => { if (n[0] === 'ex') EXAMPLES.push({ hz: n[1], py: n[2], en: n[3] }); });
+  l.items.forEach((i) => { if (i.kind === 'sentence') EXAMPLES.push({ hz: i.hz, py: i.py, en: i.en }); });
+  if (l.dialogue) l.dialogue.lines.forEach(([, line, en]) => { const tk = line.split(' '); EXAMPLES.push({ hz: tk.join(''), py: linePinyin(tk, l.dialogue.x), en }); });
+});
+const exampleFor = (w) => EXAMPLES.filter((e) => e.hz.includes(w.hz) && e.hz.replace(/[！？，。]/g, '') !== w.hz).sort((a, b) => a.hz.length - b.hz.length)[0] || null;
+
 const REVIEW_CAP = 20;   // due words reviewed at the start of a day
 const TEST_DAY_CAP = 24; // words on a test day
-const MAX_LESSONS_PER_DAY = 2; // more than this piles up reviews
+const maxLessons = () => (P.profile && P.profile.minutes === 10 ? 1 : 2); // more than this piles up reviews
 const INTERVALS = [0, 1, 3, 7, 14, 30, 60]; // days until next review, by box
 
 const app = document.getElementById('app');
@@ -38,6 +72,7 @@ const ICON = {
   speak: svg(SPEAKER), speakLg: svg(SPEAKER, 44, 1.4),
   close: svg('<path d="M6 6l12 12M18 6L6 18"/>', 22, 1.8),
   speakSm: svg(SPEAKER, 22, 1.6),
+  playSm: svg('<path d="M8 5.5v13l10.5-6.5z"/>', 16, 1.8),
   chev: svg('<path d="M9 5l7 7-7 7"/>', 18, 1.8),
   back: svg('<path d="M15 5l-7 7 7 7"/>', 24, 1.8),
   check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 34, 1.8),
@@ -117,6 +152,10 @@ async function loadProgress() {
   else if (server && server.v === 2) P = { ...blank(), lang: server.lang, days: server.days || {} }; // new course: keep calendar
   else P = blank();
   if (P.session && P.session.date !== dateKey()) { P.session = null; save(0); } // unfinished yesterday: lesson repeats today
+  if (P.lang && !P.profile && (P.lesson > 0 || Object.keys(P.items).length)) { P.profile = { goal: null, minutes: 20, script: SCRIPT }; save(0); }
+  if (P.profile && P.profile.script && P.profile.script !== SCRIPT) {
+    try { localStorage.setItem('miftah:script', P.profile.script); location.reload(); } catch { /* off */ }
+  }
 }
 
 /* ---------- audio ---------- */
@@ -139,6 +178,26 @@ function say(text, vary = false, tapped = false) {
 }
 // Wire a play button: first tap normal, repeat tap slow.
 const playBtn = (el, text, vary = true) => el && el.addEventListener('click', () => say(text, vary, true));
+// Play a whole dialogue line by line (two voices when available), highlighting the current line.
+let dlgRun = 0;
+const dlgPrefs = (() => { try { return { py: true, en: true, slow: false, ...JSON.parse(localStorage.getItem('miftah:dl') || '{}') }; } catch { return { py: true, en: true, slow: false }; } })();
+const saveDlg = () => { try { localStorage.setItem('miftah:dl', JSON.stringify(dlgPrefs)); } catch { /* off */ } };
+function playDialogue(lines, onLine = () => {}) {
+  if (!synth) return;
+  synth.cancel(); const my = ++dlgRun; const vs = zhVoices(); let i = 0;
+  const go = () => {
+    if (my !== dlgRun || i >= lines.length) { if (my === dlgRun) onLine(-1); return; }
+    onLine(i);
+    const [sp, text] = lines[i];
+    const u = new SpeechSynthesisUtterance(text.replace(/\s/g, '').replace(/[。？！，]/g, ' '));
+    u.lang = 'zh-CN'; u.rate = dlgPrefs.slow ? 0.5 : 0.8;
+    const v = vs.length > 1 ? vs[sp === 'A' ? 0 : 1] : vs[0]; if (v) u.voice = v;
+    let doneOnce = false; u.onend = u.onerror = () => { if (doneOnce) return; doneOnce = true; i++; setTimeout(go, 350); };
+    synth.speak(u);
+  };
+  go();
+}
+
 let actx = null;
 function chime() {
   try {
@@ -171,12 +230,12 @@ function learn(id) {
   const d = P.days[P.session.date]; if (d) d.n = (d.n || 0) + 1;
   save();
 }
-function grade(id, ok) {
+function grade(id, ok, easy = false) {
   const st = P.items[id]; if (!st) return;
   const today = dayNum();
   if (ok) {
     st.c++;
-    if (st.up !== today) { st.b = Math.min(st.b + 1, INTERVALS.length - 1); st.up = today; } // at most one step per day
+    if (st.up !== today) { st.b = Math.min(st.b + (easy ? 2 : 1), INTERVALS.length - 1); st.up = today; } // at most one step per day
     st.d = today + INTERVALS[st.b];
   } else {
     st.w++; st.b = st.b > 2 ? 1 : 0; st.d = today; st.up = today;
@@ -201,7 +260,7 @@ const lessonKind = (n) => (n >= 0 && n < COURSE.length ? COURSE[n].kind : 'revie
 
 function startSession() {
   const today = dateKey();
-  if (P.days[today] && P.days[today].done && (P.days[today].lessons || 1) >= MAX_LESSONS_PER_DAY) return;
+  if (P.days[today] && P.days[today].done && (P.days[today].lessons || 1) >= maxLessons()) return;
   P.session = { date: today, spent: 0, since: null, lesson: P.lesson < COURSE.length ? P.lesson : -1 };
   P.days[today] = P.days[today] || { done: false, n: 0 }; // learning ahead keeps today green
   save(0);
@@ -247,7 +306,9 @@ function buildPath(n) {
   // 3. sentence
   const sent = items.find((i) => i.kind === 'sentence');
   if (sent) { if (!P.items[sent.id]) q.push({ t: 'intro', id: sent.id }); q.push({ t: 'drill', id: sent.id, stage: 'build' }); }
-  // 4. lesson test
+  // 4. listening: comprehension questions on the lesson dialogue
+  if (COURSE[n].dialogue) COURSE[n].dialogue.q.forEach((_, qi) => q.push({ t: 'comp', n, qi }));
+  // 5. lesson test
   q.push({ t: 'testgate' });
   const test = [];
   if (kind === 'words') fresh.forEach((it) => { test.push({ t: 'drill', id: it.id, stage: 'test', as: 'recall' }); test.push({ t: 'drill', id: it.id, stage: 'test', as: canHear() ? 'listen' : 'read' }); });
@@ -309,6 +370,10 @@ function nextCard() {
   S.done++;
   if (e.t === 'intro') return { type: 'intro', id: e.id };
   if (e.t === 'testgate') return { type: 'gate', id: null };
+  if (e.t === 'comp') {
+    const [question, right, ...wrong] = COURSE[e.n].dialogue.q[e.qi];
+    return { type: 'comp', id: null, n: e.n, qi: e.qi, question, options: shuffle([{ t: right, ok: true }, ...wrong.map((w) => ({ t: w, ok: false }))]) };
+  }
   return drill(e.id, e.stage, e.as);
 }
 
@@ -398,6 +463,91 @@ function chooseView() {
   $('#zh').addEventListener('click', () => { P.lang = 'zh'; save(0); render(); });
 }
 
+/* ---------- onboarding: goal, daily time, script, level (+ placement check) ---------- */
+let OB = null;
+function onboardView() {
+  OB ||= { step: 0, a: {} };
+  const choice = (q, opts, key, cls = '') => `<div class="ob"><h2 class="ob-q">${esc(q)}</h2>
+    <div class="ob-opts ${cls}">${opts.map(([v, label, sub]) => `<button class="ob-opt" data-k="${key}" data-v="${esc(v)}">${label}${sub ? `<small>${esc(sub)}</small>` : ''}</button>`).join('')}</div></div>`;
+  let body;
+  if (OB.step === 0) body = choice('Why are you learning Chinese?', [['travel', 'Travel'], ['work', 'Work'], ['people', 'Friends & family'], ['curious', 'Just curious']], 'goal');
+  else if (OB.step === 1) body = choice('How much time a day?', [['10', '10 minutes', '1 lesson a day'], ['20', '20 minutes', 'up to 2 lessons'], ['30', '30 minutes', 'up to 2 lessons + review']], 'minutes');
+  else if (OB.step === 2) body = choice('Which characters?', [['simp', '<span class="han ob-big" lang="zh-CN">简体</span>', 'Simplified · mainland China'], ['trad', '<span class="han ob-big" lang="zh-TW">繁體</span>', 'Traditional · Taiwan, Hong Kong']], 'script', 'two');
+  else if (OB.step === 3) body = choice('Your Chinese right now', [['new', 'I’m new to Chinese'], ['some', 'I know some already']], 'level');
+  else if (OB.step === 4) return placementView();
+  else return placementResult();
+  app.innerHTML = `${header()}<main class="stage">${body}<div class="ob-dots">${[0, 1, 2, 3].map((i) => `<i class="${i <= OB.step ? 'on' : ''}"></i>`).join('')}</div></main>`;
+  bindHeader();
+  app.querySelectorAll('.ob-opt').forEach((b) => b.addEventListener('click', () => {
+    OB.a[b.dataset.k] = b.dataset.v;
+    if (OB.step === 3) { if (OB.a.level === 'new') return finishOnboarding(0); OB.step = 4; OB.quiz = makePlacement(); }
+    else OB.step++;
+    render();
+  }));
+}
+
+function makePlacement() {
+  const tones = shuffle([1, 2, 3, 4]).map((t) => ({ kind: 'tone', t, stim: pick(TONES[t]) }));
+  const pool = COURSE[2].items.concat(COURSE[3].items).filter((i) => i.kind === 'word');
+  const words = shuffle(pool).slice(0, 6).map((w) => ({ kind: 'word', w, opts: shuffle([w, ...shuffle(pool.filter((x) => x !== w && x.en !== w.en)).slice(0, 3)]) }));
+  return { qs: [...tones, ...words], i: 0, tone: 0, word: 0 };
+}
+
+function placementView() {
+  const Q = OB.quiz; const q = Q.qs[Q.i];
+  const hear = canHear();
+  let body;
+  if (q.kind === 'tone') {
+    body = `${hear ? `<button class="speak lg" id="s" aria-label="Play">${ICON.speakLg}</button>` : `<div class="mid">${esc(q.stim[1])}</div>`}
+      <div class="opts four tones">${[1, 2, 3, 4].map((t) => `<button class="opt" data-v="${t}" aria-label="Tone ${t}">${contour(t, 44)}</button>`).join('')}</div>`;
+  } else {
+    body = `<div class="prompt-en">${esc(q.w.en)}</div>
+      <div class="opts">${q.opts.map((o, i) => `<button class="opt h" data-v="${i}"><span lang="zh-CN">${esc(o.hz)}</span><small>${esc(o.py)}</small></button>`).join('')}</div>`;
+  }
+  app.innerHTML = `${header()}<main class="stage"><div class="card">${body}</div>
+    <div class="ob-dots">${Q.qs.map((_, i) => `<i class="${i <= Q.i ? 'on' : ''}"></i>`).join('')}</div></main>`;
+  bindHeader();
+  if (q.kind === 'tone' && hear) { $('#s').addEventListener('click', () => say(q.stim[0], true, true)); setTimeout(() => say(q.stim[0], true), 250); }
+  app.querySelectorAll('.opt').forEach((b) => b.addEventListener('click', () => {
+    const ok = q.kind === 'tone' ? +b.dataset.v === q.t : q.opts[+b.dataset.v] === q.w;
+    if (ok) Q[q.kind]++;
+    app.querySelectorAll('.opt').forEach((x) => { x.disabled = true; });
+    b.classList.add(ok ? 'right' : 'wrong');
+    setTimeout(() => { Q.i++; if (Q.i >= Q.qs.length) OB.step = 5; render(); }, 600);
+  }));
+}
+
+function placementResult() {
+  const Q = OB.quiz;
+  const start = Q.tone >= 3 ? (Q.word >= 5 ? 4 : 2) : 0;
+  app.innerHTML = `${header()}<main class="stage"><div class="card">
+      <div class="day">Day 1</div>
+      <div class="home-han" lang="zh-CN">${zh('学')}</div>
+      <div class="ob-start">${esc(COURSE[start].title)}</div>
+      <div class="actions"><button class="btn" id="go">Start</button>
+      ${start ? '<button class="btn ghost" id="fromzero">Start from the beginning</button>' : ''}</div></div></main>`;
+  bindHeader();
+  $('#go').addEventListener('click', () => finishOnboarding(start));
+  $('#fromzero')?.addEventListener('click', () => finishOnboarding(0));
+}
+
+async function finishOnboarding(start) {
+  const a = OB ? OB.a : {};
+  P.profile = { goal: a.goal || null, minutes: +(a.minutes || 20), script: a.script || 'simp' };
+  if (start > 0) {
+    const today = dayNum();
+    COURSE.slice(0, start).forEach((l, n) => l.items.forEach((i) => { P.items[i.id] = { b: n < 2 ? 2 : 1, d: today + (n < 2 ? 3 : 1), up: 0, c: 1, w: 0 }; }));
+    P.lesson = start;
+  }
+  OB = null; screen = 'home';
+  save(0);
+  if (P.profile.script !== SCRIPT) {
+    try { localStorage.setItem('miftah:script', P.profile.script); } catch { /* off */ }
+    await flush(); location.reload(); return;
+  }
+  render();
+}
+
 /* Journey calendar: Day 1 is the first lesson, one cell per day since then.
    done = filled, missed = ring, today pops in when just finished, tomorrow waits as a ghost. */
 const startKey = () => Object.keys(P.days).sort()[0] || null;
@@ -438,10 +588,10 @@ function homeView() {
   const rec = P.days[today] || {};
   const active = sessionOpen();
   const done = !!rec.done && !active;
-  const canMore = done && (rec.lessons || 1) < MAX_LESSONS_PER_DAY && P.lesson < COURSE.length + 999;
+  const canMore = done && (rec.lessons || 1) < maxLessons() && P.lesson < COURSE.length + 999;
   const kind = lessonKind(active ? P.session.lesson : P.lesson);
   const hasItems = Object.keys(P.items).some((id) => ITEMS[id]);
-  const glyph = done ? `<div class="home-done">${ICON.check}</div>` : `<div class="home-han${kind === 'test' ? ' test' : ''}" lang="zh-CN">${kind === 'test' ? '考' : '学'}</div>`;
+  const glyph = done ? `<div class="home-done">${ICON.check}</div>` : `<div class="home-han${kind === 'test' ? ' test' : ''}" lang="zh-CN">${zh(kind === 'test' ? '考' : '学')}</div>`;
   let main, second = '';
   if (active) main = '<button class="btn" id="go">Continue</button>';
   else if (!done) main = '<button class="btn" id="go">Start</button>';
@@ -483,6 +633,41 @@ function endView() {
 
 const lessonsDone = () => COURSE.map((l, n) => n).filter((n) => n < P.lesson + (sessionOpen() ? 1 : 0) && COURSE[n].kind !== 'test');
 
+function dialogueHTML(d) {
+  return `<h3 class="ln-h">Dialogue</h3>
+    <div class="dl-bar"><button class="chip-btn" id="dlplay">${ICON.playSm}<span>Play</span></button>
+      <button class="chip-btn ${dlgPrefs.slow ? 'on' : ''}" id="dlslow">Slow</button>
+      <button class="chip-btn ${dlgPrefs.py ? 'on' : ''}" id="dlpy">Pinyin</button>
+      <button class="chip-btn ${dlgPrefs.en ? 'on' : ''}" id="dlen">English</button></div>
+    <div class="dl ${dlgPrefs.py ? '' : 'no-py'} ${dlgPrefs.en ? '' : 'no-en'}" id="dl">${d.lines.map(([sp, line, en], i) => {
+      const tk = line.split(' ');
+      return `<div class="dl-line" data-i="${i}"><span class="dl-sp sp-${sp}">${sp}</span>
+        <div class="dl-body"><div class="dl-hz" lang="zh-CN">${tk.map((t) => (PUNCT.test(t) ? `<span class="punct">${esc(t)}</span>` : `<button class="tok" data-t="${esc(t)}">${esc(t)}</button>`)).join('')}</div>
+        <div class="dl-py">${esc(linePinyin(tk, d.x))}</div><div class="dl-en">${esc(en)}</div></div>
+        <button class="mini" data-line="${i}" aria-label="Play line">${ICON.speakSm}</button></div>`;
+    }).join('')}</div>`;
+}
+function bindDialogue(d) {
+  const dl = $('#dl');
+  const mark = (i) => app.querySelectorAll('.dl-line').forEach((el, k) => el.classList.toggle('now', k === i));
+  $('#dlplay').addEventListener('click', () => playDialogue(d.lines, mark));
+  const tog = (id, key, cls) => $(id).addEventListener('click', (e) => {
+    dlgPrefs[key] = !dlgPrefs[key]; saveDlg(); e.currentTarget.classList.toggle('on', dlgPrefs[key]);
+    if (cls) dl.classList.toggle(cls, !dlgPrefs[key]);
+  });
+  tog('#dlslow', 'slow'); tog('#dlpy', 'py', 'no-py'); tog('#dlen', 'en', 'no-en');
+  app.querySelectorAll('[data-line]').forEach((b) => b.addEventListener('click', () => { dlgRun++; mark(+b.dataset.line); say(d.lines[+b.dataset.line][1].replace(/\s/g, ''), false, true); }));
+  app.querySelectorAll('.tok').forEach((b) => b.addEventListener('click', () => {
+    const t = b.dataset.t; const info = tokInfo(t, d.x) || { py: '', en: '' };
+    say(t);
+    $('#sheet').innerHTML = `<div class="sheet-bg" id="bg"><div class="sheet" role="dialog" aria-modal="true">
+      <div class="big" lang="zh-CN">${esc(t)}</div>${info.py ? pinyin(info.py) : ''}<div class="en">${esc(info.en)}</div>
+      <button class="speak" id="s3" aria-label="Play">${ICON.speak}</button></div></div>`;
+    playBtn($('#s3'), t, false);
+    $('#bg').addEventListener('click', (e) => { if (!e.target.closest('#s3')) $('#sheet').innerHTML = ''; });
+  }));
+}
+
 /* Learning page: explanation + every word, read before practising. */
 function noteHTML(n) {
   const [type, a, b, c] = n;
@@ -505,8 +690,10 @@ function learnView() {
           <div class="ln-info"><div class="ln-py2">${esc(w.py)}</div>${toneRow(w.py)}<div class="ln-en">${esc(w.en)}</div>${w.hint ? `<div class="hint">${esc(w.hint)}</div>` : ''}</div>
           <button class="mini" data-say="${esc(w.hz)}" aria-label="Play">${ICON.speakSm}</button></div>`).join('')}</div>` : ''}
       ${sent ? `<h3 class="ln-h">Sentence</h3>${noteHTML(['ex', sent.hz, sent.py, sent.en])}` : ''}
+      ${L.dialogue ? dialogueHTML(L.dialogue) : ''}
       ${t.today ? '<button class="btn ln-go" id="practice">Practice</button>' : ''}
-    </main>`;
+    </main><div id="sheet"></div>`;
+  if (L.dialogue) bindDialogue(L.dialogue);
   bindBack();
   app.querySelectorAll('[data-say]').forEach((b) => playBtn(b, b.dataset.say, false));
   app.querySelectorAll('[data-tone]').forEach((b) => b.addEventListener('click', () => {
@@ -546,9 +733,11 @@ function reviewView() {
     $('#sheet').innerHTML = `<div class="sheet-bg" id="bg"><div class="sheet" role="dialog" aria-modal="true">
         <div class="${it.kind === 'sentence' ? 'mid' : 'big'}" lang="zh-CN">${esc(it.hz)}</div>
         ${it.hint ? `<div class="hint">${esc(it.hint)}</div>` : ''}${pinyin(it.py)}<div class="en">${esc(it.en)}</div>
-        <button class="speak" id="s2" aria-label="Play (tap again for slow)">${ICON.speak}</button></div></div>`;
+        <button class="speak" id="s2" aria-label="Play (tap again for slow)">${ICON.speak}</button>
+        ${(() => { const ex = it.kind === 'word' ? exampleFor(it) : null; return ex ? `<button class="sheet-ex" id="ex2"><span class="ln-hz" lang="zh-CN">${esc(ex.hz)}</span><span class="ln-py">${esc(ex.py)}</span><span class="ln-en">${esc(ex.en)}</span></button>` : ''; })()}</div></div>`;
     playBtn($('#s2'), it.hz, false);
-    $('#bg').addEventListener('click', (e) => { if (!e.target.closest('#s2')) $('#sheet').innerHTML = ''; });
+    const exb = $('#ex2'); if (exb) { const ex = exampleFor(it); exb.addEventListener('click', () => say(ex.hz, false, true)); }
+    $('#bg').addEventListener('click', (e) => { if (!e.target.closest('#s2') && !e.target.closest('#ex2')) $('#sheet').innerHTML = ''; });
   }));
 }
 
@@ -579,8 +768,30 @@ function showCard() {
   }
   const it = ITEMS[c.id];
   const next = (ms = 0) => setTimeout(() => { if (screen === 'lesson' && S && S.card === c) showCard(); }, ms);
-  const view = { gate: gateCard, intro: introCard, tone: toneCard, pair: pairCard, build: buildCard, say: sayCard }[c.type] || choiceCard;
+  const view = { comp: compCard, gate: gateCard, intro: introCard, tone: toneCard, pair: pairCard, build: buildCard, say: sayCard }[c.type] || choiceCard;
   view(box, c, it, next);
+}
+
+// Listening: hear the lesson dialogue, answer a question about it.
+function compCard(box, c, it, next) {
+  const d = COURSE[c.n].dialogue;
+  box.innerHTML = `<div class="card">
+      <button class="speak lg" id="s" aria-label="Play dialogue">${ICON.speakLg}</button>
+      <div class="prompt-en comp-q">${esc(c.question)}</div>
+      <div class="opts">${c.options.map((o, i) => `<button class="opt" data-i="${i}">${esc(o.t)}</button>`).join('')}</div>
+      <div class="after" id="after"></div></div>`;
+  $('#s').addEventListener('click', () => playDialogue(d.lines));
+  if (c.qi === 0) setTimeout(() => playDialogue(d.lines), 300);
+  let locked = false;
+  const answer = (i) => {
+    if (locked) return; locked = true;
+    const ok = c.options[i].ok;
+    app.querySelectorAll('.opt').forEach((b, k) => { b.disabled = true; if (c.options[k].ok) b.classList.add('right'); else if (k === i) b.classList.add('wrong'); });
+    if (ok) return next(900);
+    wrongThen(next, `<div class="reveal dl-reveal">${d.lines.map(([sp, line, en]) => `<div><span class="han" lang="zh-CN">${esc(line.replace(/\s/g, ''))}</span> ${esc(en)}</div>`).join('')}</div>`);
+  };
+  app.querySelectorAll('.opt').forEach((b) => b.addEventListener('click', () => answer(+b.dataset.i)));
+  S.key = (e) => { const k = +e.key; if (k >= 1 && k <= c.options.length) answer(k - 1); };
 }
 
 // The lesson test begins: 考 (kǎo, "test").
@@ -673,17 +884,17 @@ function choiceCard(box, c, it, next) {
   S.key = (e) => { const n = +e.key; if (n >= 1 && n <= c.options.length) answer(n - 1); };
 }
 
-// Free recall: think/say it, then reveal and self-grade (strongest retrieval form)
+// Free recall: think/say it, reveal, then rate it (Needs practice / Good / Easy).
 function sayCard(box, c, it, next) {
   box.innerHTML = `<div class="card"><div class="prompt-en">${esc(it.en)}</div><div class="mouth dim">${ICON.mouth}</div>
       <div class="after" id="after"><button class="btn ghost" id="show">Show</button></div></div>`;
   const show = () => {
     say(it.hz);
     $('#after').innerHTML = `<div class="big" lang="zh-CN">${esc(it.hz)}</div>${pinyin(it.py)}
-      <div class="self"><button class="selfb no" id="no" aria-label="Didn't know">${ICON.cross}</button><button class="selfb yes" id="yes" aria-label="Knew it">${ICON.check}</button></div>`;
-    const done = (ok) => { grade(c.id, ok); next(); };
-    $('#no').addEventListener('click', () => done(false)); $('#yes').addEventListener('click', () => done(true));
-    S.key = (e) => { if (e.key === 'ArrowLeft' || e.key === '1') done(false); if (e.key === 'ArrowRight' || e.key === '2') done(true); };
+      <div class="rate"><button class="rateb again" data-r="0">Needs practice</button><button class="rateb good" data-r="1">Good</button><button class="rateb easy" data-r="2">Easy</button></div>`;
+    const done = (r) => { grade(c.id, r > 0, r === 2); next(); };
+    app.querySelectorAll('.rateb').forEach((b) => b.addEventListener('click', () => done(+b.dataset.r)));
+    S.key = (e) => { if (['1', '2', '3'].includes(e.key)) done(+e.key - 1); };
   };
   $('#show').addEventListener('click', show);
   S.key = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); show(); } };
@@ -735,7 +946,7 @@ function pairCard(box, c, it, next) {
 function buildCard(box, c, it, next) {
   const words = Object.keys(P.items).map((id) => ITEMS[id]).filter((x) => x && x.kind === 'word');
   const extras = shuffle(words.filter((x) => !it.hz.includes(x.hz))).slice(0, 2);
-  const chips = shuffle([...it.words.map((w) => ({ hz: w, py: ITEMS[w] ? ITEMS[w].py : '' })), ...extras.map((x) => ({ hz: x.hz, py: x.py }))]);
+  const chips = shuffle([...it.words.map((w) => ({ hz: w, py: BYHZ[w] ? BYHZ[w].py : '' })), ...extras.map((x) => ({ hz: x.hz, py: x.py }))]);
   const target = it.words.join('');
   const placed = [];
   box.innerHTML = `<div class="card">
@@ -776,6 +987,7 @@ function render() {
   document.title = 'Miftah';
   if (!me) return authView();
   if (!P.lang) return chooseView();
+  if (!P.profile) return onboardView();
   if (screen === 'lesson' && S && S.free) return lessonView();
   if (screen === 'lesson' && sessionOpen()) { if (!S || S.free) openLesson(); else lessonView(); return; }
   if (screen === 'end') return endView();

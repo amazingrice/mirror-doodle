@@ -273,3 +273,48 @@ button.mark { padding: 0; }
 .lesson-row svg { color: var(--muted); }
 @media (hover: hover) { .mini:hover { border-color: var(--ink); } .lesson-row:hover svg { color: var(--ink); } }
 .ln-ex + .ln-p, .ln-tone + .ln-p { margin-top: 18px; }
+
+/* onboarding */
+.ob { width: 100%; max-width: 380px; }
+.ob-q { font: 600 26px/1.25 var(--serif); text-align: center; margin-bottom: 26px; }
+.ob-opts { display: grid; gap: 10px; }
+.ob-opts.two { grid-template-columns: 1fr 1fr; }
+.ob-opt { min-height: 60px; padding: 14px 18px; border: 1px solid var(--line); border-radius: 12px; font-size: 18px; text-align: left; display: flex; flex-direction: column; gap: 2px; justify-content: center; }
+.ob-opts.two .ob-opt { align-items: center; text-align: center; padding: 22px 10px; }
+.ob-opt small { font-size: 14px; color: var(--muted); }
+.ob-big { font-size: 40px; line-height: 1.2; }
+.ob-dots { display: flex; gap: 6px; justify-content: center; margin-top: 36px; flex-wrap: wrap; max-width: 300px; }
+.ob-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--line); }
+.ob-dots i.on { background: var(--ink); }
+.ob-start { font-size: 20px; margin: -20px 0 32px; color: var(--muted); }
+@media (hover: hover) { .ob-opt:hover { border-color: var(--ink); } }
+
+/* ratings */
+.rate { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 26px; width: 100%; }
+.rateb { min-height: 56px; border-radius: 12px; border: 1px solid var(--line); font-size: 15px; font-weight: 600; padding: 6px; }
+.rateb.again { color: var(--r-ink); background: var(--r-bg); border-color: transparent; }
+.rateb.good { color: var(--ink); }
+.rateb.easy { color: var(--g-ink); background: var(--g-bg); border-color: transparent; }
+
+/* dialogue */
+.dl-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.chip-btn { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 18px; border: 1px solid var(--line); font-size: 14px; color: var(--muted); }
+.chip-btn.on { color: var(--ink); border-color: var(--ink); }
+#dlplay { color: var(--paper); background: var(--ink); border-color: var(--ink); }
+.dl-line { display: flex; gap: 12px; align-items: flex-start; padding: 12px 6px; border-bottom: 1px solid var(--line); border-radius: 8px; transition: background .2s; }
+.dl-line.now { background: var(--soft); }
+.dl-sp { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font: 600 12px var(--sans); flex: none; margin-top: 6px; }
+.sp-A { background: var(--ink); color: var(--paper); }
+.sp-B { border: 1.5px solid var(--ink); }
+.dl-body { flex: 1; min-width: 0; }
+.dl-hz { font: 400 24px/1.5 var(--han); }
+.tok { font: inherit; padding: 0 1px; border-radius: 4px; border-bottom: 1px dotted var(--line); }
+.punct { color: var(--muted); }
+.dl-py { font-size: 15px; color: var(--ink); }
+.dl-en { font-size: 14px; color: var(--muted); }
+.dl.no-py .dl-py, .dl.no-en .dl-en { display: none; }
+.comp-q { font-size: 21px; margin-top: 26px; }
+.dl-reveal { text-align: left; display: grid; gap: 4px; font-size: 14px; }
+.dl-reveal .han { font-size: 17px; }
+.sheet-ex { margin-top: 22px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; display: grid; gap: 2px; text-align: left; width: 100%; }
+@media (hover: hover) { .tok:hover { background: var(--soft); } .chip-btn:hover { border-color: var(--ink); } }
