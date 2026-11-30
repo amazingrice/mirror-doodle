@@ -39,12 +39,23 @@ const ICON = {
   close: svg('<path d="M6 6l12 12M18 6L6 18"/>', 22, 1.8),
   check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 34, 1.8),
   cross: svg('<path d="M7 7l10 10M17 7L7 17"/>', 34, 1.8),
+  fin: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 24, 1.9),
   mouth: svg('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20.5c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><path d="M16.5 5.5a4 4 0 0 1 0 5"/><path d="M19.2 3a7.5 7.5 0 0 1 0 10"/>', 40, 1.5),
 };
 // Tone contour glyphs (pitch drawn as a line, high = top)
 const CONTOUR = { 1: 'M5 7H35', 2: 'M5 21L35 6', 3: 'M5 11C13 27 23 27 35 7', 4: 'M5 6L35 23' };
 const contour = (t, w = 40) => `<svg width="${w}" height="${w * 0.75}" viewBox="0 0 40 30" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="${CONTOUR[t]}"/></svg>`;
 const contours = (p, w = 36) => [...p].map((t) => contour(t, w)).join('');
+// Tone of every syllable in a pinyin string (0 = neutral), drawn under the pinyin.
+const TONE_OF = {}; 'āēīōūǖ'.split('').forEach((c) => { TONE_OF[c] = 1; }); 'áéíóúǘ'.split('').forEach((c) => { TONE_OF[c] = 2; });
+'ǎěǐǒǔǚ'.split('').forEach((c) => { TONE_OF[c] = 3; }); 'àèìòùǜ'.split('').forEach((c) => { TONE_OF[c] = 4; });
+function sylTones(py) {
+  return (py.toLowerCase().match(/[aeiouüāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]+/g) || []).map((g) => { for (const ch of g) if (TONE_OF[ch]) return TONE_OF[ch]; return 0; });
+}
+const toneRow = (py) => `<div class="tonerow" aria-hidden="true">${sylTones(py).map((t) => (t ? contour(t, 22) : '<i class="neutral"></i>')).join('')}</div>`;
+const pinyin = (py) => `<div class="py">${esc(py)}</div>${toneRow(py)}`;
+
+
 
 /* ---------- state ---------- */
 const blank = () => ({ v: 3, t: 0, lang: null, lesson: 0, days: {}, items: {}, session: null });
@@ -85,8 +96,12 @@ function flush(keepalive = false) {
   });
   return inflight;
 }
-addEventListener('visibilitychange', () => { if (document.hidden && dirty) flush(true); });
-addEventListener('pagehide', () => { if (dirty) flush(true); });
+// The lesson clock only runs while the lesson is on screen.
+addEventListener('visibilitychange', () => {
+  if (screen === 'lesson' && S && !S.free) { if (document.hidden) pauseClock(); else runClock(); }
+  if (document.hidden && dirty) flush(true);
+});
+addEventListener('pagehide', () => { if (screen === 'lesson' && S && !S.free) pauseClock(); if (dirty) flush(true); });
 
 async function loadProgress() {
   let server = null;
@@ -97,7 +112,7 @@ async function loadProgress() {
   else if (ok(local)) P = local;
   else if (server && server.v === 2) P = { ...blank(), lang: server.lang, days: server.days || {} }; // new course: keep calendar
   else P = blank();
-  if (P.session && Date.now() >= P.session.endsAt) finishSession(false);
+  if (P.session && (P.session.date !== dateKey() || remaining() <= 0)) finishSession(false); // started yesterday = counts
 }
 
 /* ---------- audio ---------- */
@@ -106,14 +121,20 @@ const zhVoices = () => (synth ? synth.getVoices().filter((v) => /^(zh|cmn)/i.tes
 const canHear = () => zhVoices().length > 0;
 if (synth) synth.getVoices();
 // Rotate voices when several exist (talker variability can help tone learning).
-function say(text, vary = false) {
+// Tapping play again within a few seconds replays the same word slowly.
+let lastSaid = { text: '', at: 0 };
+function say(text, vary = false, tapped = false) {
   if (!synth) return;
   synth.cancel();
+  const slow = tapped && lastSaid.text === text && Date.now() - lastSaid.at < 6000;
+  lastSaid = { text, at: Date.now() };
   const u = new SpeechSynthesisUtterance(text.replace(/[。？！，]/g, ' '));
-  const vs = zhVoices(); const v = vary && vs.length > 1 ? pick(vs) : vs[0];
-  u.lang = 'zh-CN'; u.rate = 0.78; if (v) u.voice = v;
+  const vs = zhVoices(); const v = vary && vs.length > 1 && !slow ? pick(vs) : vs[0];
+  u.lang = 'zh-CN'; u.rate = slow ? 0.45 : 0.78; if (v) u.voice = v;
   synth.speak(u);
 }
+// Wire a play button: first tap normal, repeat tap slow.
+const playBtn = (el, text, vary = true) => el && el.addEventListener('click', () => say(text, vary, true));
 let actx = null;
 function chime() {
   try {
@@ -161,10 +182,15 @@ function grade(id, ok) {
 }
 
 /* ---------- session engine ---------- */
+const remaining = () => (!P.session ? 0 : P.session.paused != null ? P.session.paused : P.session.endsAt - Date.now());
+const sessionOpen = () => !!P.session && P.session.date === dateKey() && remaining() > 0;
+function pauseClock() { if (P.session && P.session.paused == null) { P.session.paused = Math.max(0, P.session.endsAt - Date.now()); save(0); } }
+function runClock() { if (P.session && P.session.paused != null) { P.session.endsAt = Date.now() + P.session.paused; P.session.paused = null; save(0); } }
+
 function startSession() {
   const today = dateKey();
   if (P.days[today]) return;
-  P.session = { date: today, endsAt: Date.now() + SESSION_MS, lesson: P.lesson < COURSE.length ? P.lesson : -1 };
+  P.session = { date: today, endsAt: Date.now() + SESSION_MS, paused: null, lesson: P.lesson < COURSE.length ? P.lesson : -1 };
   P.days[today] = { done: false, n: 0 };
   save(0);
   try { actx ||= new (window.AudioContext || window.webkitAudioContext)(); actx.resume?.(); } catch { /* optional */ }
@@ -172,6 +198,7 @@ function startSession() {
 }
 
 function openLesson() {
+  runClock();
   const lesson = P.session.lesson >= 0 ? COURSE[P.session.lesson] : null;
   const items = lesson ? lesson.items : [];
   const today = dayNum();
@@ -199,9 +226,21 @@ function finishSession(show = true) {
   if (show) { chime(); screen = 'end'; render(); }
 }
 
-const elapsed = () => SESSION_MS - (P.session.endsAt - Date.now());
+// Finishing early is allowed once today's new words, their re-tests and the sentence are done.
+const canFinish = () => !!S && !S.free && !S.intro.length && !S.retest.length && !S.review.length
+  && (S.sentence ? S.sentenceDone : S.practiced >= 10);
+const elapsed = () => (P.session ? SESSION_MS - remaining() : 0);
+
+// Untimed revision outside the daily lesson: a short set of practice cards.
+const FREE_CARDS = 12;
+function openFree() {
+  S = { free: true, done: 0, newIds: [], intro: [], sentence: null, sentenceDone: true, review: [], retest: [], seen: {}, last: null, card: null, practiced: 0 };
+  screen = 'lesson';
+  render();
+}
 
 function nextCard() {
+  if (S.free) { if (S.done >= FREE_CARDS) return null; S.done++; }
   // 1. re-tests of just-introduced items
   S.retest.forEach((r) => r.in--);
   const due = S.retest.findIndex((r) => r.in <= 0);
@@ -319,44 +358,44 @@ function chooseView() {
   $('#zh').addEventListener('click', () => { P.lang = 'zh'; save(0); render(); });
 }
 
-/* Calendar: done = filled, missed = ring, today pops in when just finished */
+/* Journey calendar: Day 1 is the first lesson, one cell per day since then.
+   done = filled, missed = ring, today pops in when just finished, tomorrow waits as a ghost. */
+const startKey = () => Object.keys(P.days).sort()[0] || null;
+function dayIndex(k = dateKey()) { const s = startKey(); return s ? dayNum(k) - dayNum(s) + 1 : 1; }
 function calendar(pop = false) {
-  const now = new Date(); const y = now.getFullYear(), m = now.getMonth();
-  const today = dateKey(now);
-  const keys = Object.keys(P.days).sort(); const start = keys[0] || today;
-  const lead = (new Date(y, m, 1).getDay() + 6) % 7;
-  const n = new Date(y, m + 1, 0).getDate();
-  const month = now.toLocaleString(undefined, { month: 'long' });
+  const start = startKey(); const today = dateKey();
+  const total = start ? dayNum(today) - dayNum(start) + 1 : 1;
   const cells = [];
-  for (let i = 0; i < lead; i++) cells.push('<i></i>');
-  for (let d = 1; d <= n; d++) {
-    const k = `${y}-${pad(m + 1)}-${pad(d)}`;
+  for (let i = 0; i < total; i++) {
+    const k = start ? dateKey(new Date(Date.parse(start + 'T12:00:00') + i * 86400000)) : today;
     const done = P.days[k] && P.days[k].done;
-    let cls = 'future';
-    if (done) cls = 'done' + (pop && k === today ? ' pop' : '');
-    else if (k < today && k >= start) cls = 'miss';
-    else if (k === today) cls = 'today';
-    cells.push(`<i class="${cls}"><span>${d}</span></i>`);
+    let cls = done ? 'done' : k === today ? 'today' : 'miss';
+    if (done && pop && k === today) cls += ' pop';
+    cells.push(`<i class="${cls}"><span>${i + 1}</span></i>`);
   }
-  const wd = ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((x) => `<b>${x}</b>`).join('');
-  return `<div class="cal"><div class="cal-m">${esc(month)}</div><div class="cal-g">${wd}${cells.join('')}</div></div>`;
+  cells.push(`<i class="ghost"><span>${total + 1}</span></i>`);
+  const size = total < 8 ? 'xl' : total < 22 ? 'lg' : total < 64 ? 'md' : 'sm';
+  return `<div class="journey ${size}">${cells.join('')}</div>`;
 }
 
 function homeView() {
   const today = dateKey();
-  const dayNo = Object.values(P.days).filter((d) => d.done).length + 1;
-  const active = P.session && Date.now() < P.session.endsAt;
+  const dayNo = dayIndex();
+  const active = sessionOpen();
   const done = P.days[today] && P.days[today].done;
+  const canReview = Object.keys(P.items).some((id) => ITEMS[id] && ITEMS[id].kind === 'word');
+  const review = canReview ? '<button class="link review-link" id="rev">Review</button>' : '';
   let body;
-  if (done) body = `${calendar()}<div class="next-in" id="next"></div>`;
-  else if (active) body = `<div class="day">Day ${dayNo}</div><div class="home-han" lang="zh-CN">学</div><button class="btn" id="go">Continue · <span id="rem">${mmss(P.session.endsAt - Date.now())}</span></button>`;
-  else body = `<div class="day">Day ${dayNo}</div><div class="home-han" lang="zh-CN">学</div><button class="btn" id="go">Start</button>`;
+  if (done) body = `${calendar()}<div class="next-in" id="next"></div>${review}`;
+  else if (active) body = `<div class="day">Day ${dayNo}</div><div class="home-han" lang="zh-CN">学</div><button class="btn" id="go">Continue · <span id="rem">${mmss(remaining())}</span></button>${review}`;
+  else body = `<div class="day">Day ${dayNo}</div><div class="home-han" lang="zh-CN">学</div><button class="btn" id="go">Start</button>${review}`;
   app.innerHTML = `${header()}<main class="stage home">${body}</main>`;
   bindHeader();
   $('#go')?.addEventListener('click', () => (active ? openLesson() : startSession()));
+  $('#rev')?.addEventListener('click', () => { screen = 'review'; render(); });
   const tick = () => {
     if (active) {
-      const left = P.session.endsAt - Date.now();
+      const left = remaining();
       if (left <= 0) { finishSession(false); render(); return; }
       const r = $('#rem'); if (r) r.textContent = mmss(left);
     } else if (done) {
@@ -375,15 +414,44 @@ function endView() {
   $('#ok').addEventListener('click', () => { screen = 'home'; render(); });
 }
 
+/* Review: every learned word as a tile (tap = hear + see), and a short untimed practice. */
+function reviewView() {
+  const learned = COURSE.flatMap((l) => l.items).filter((i) => P.items[i.id] && (i.kind === 'word' || i.kind === 'sentence'));
+  const words = learned.filter((i) => i.kind === 'word');
+  const sents = learned.filter((i) => i.kind === 'sentence');
+  app.innerHTML = `<div class="lessonbar plain"><div class="row"><button class="close" id="x" aria-label="Back">${ICON.close}</button><span></span><span></span></div></div>
+    <main class="revwrap">
+      <button class="btn" id="practice">Practice</button>
+      <div class="tiles">${words.map((w) => `<button class="tile" data-id="${esc(w.id)}" lang="zh-CN">${esc(w.hz)}</button>`).join('')}</div>
+      ${sents.length ? `<div class="srows">${sents.map((w) => `<button class="srow" data-id="${esc(w.id)}" lang="zh-CN">${esc(w.hz)}</button>`).join('')}</div>` : ''}
+    </main><div id="sheet"></div>`;
+  $('#x').addEventListener('click', () => { screen = 'home'; render(); });
+  $('#practice').addEventListener('click', openFree);
+  app.querySelectorAll('[data-id]').forEach((b) => b.addEventListener('click', () => {
+    const it = ITEMS[b.dataset.id];
+    say(it.hz);
+    $('#sheet').innerHTML = `<div class="sheet-bg" id="bg"><div class="sheet" role="dialog" aria-modal="true">
+        <div class="${it.kind === 'sentence' ? 'mid' : 'big'}" lang="zh-CN">${esc(it.hz)}</div>
+        ${it.hint ? `<div class="hint">${esc(it.hint)}</div>` : ''}${pinyin(it.py)}<div class="en">${esc(it.en)}</div>
+        <button class="speak" id="s2" aria-label="Play (tap again for slow)">${ICON.speak}</button></div></div>`;
+    playBtn($('#s2'), it.hz, false);
+    $('#bg').addEventListener('click', (e) => { if (!e.target.closest('#s2')) $('#sheet').innerHTML = ''; });
+  }));
+}
+
 function lessonView() {
+  const free = S && S.free;
   app.innerHTML = `<div class="lessonbar"><div class="row">
       <button class="close" id="x" aria-label="Close">${ICON.close}</button>
-      <div class="clock" id="clock" role="timer">${mmss(P.session.endsAt - Date.now())}</div><span></span></div>
+      <div class="clock" id="clock" role="timer">${free ? '' : mmss(remaining())}</div>
+      <button class="close fin" id="fin" aria-label="Finish" hidden>${ICON.fin}</button></div>
       <div class="track"><b id="bar"></b></div></div>
     <main class="stage" id="card"></main>`;
-  $('#x').addEventListener('click', () => { synth?.cancel(); screen = 'home'; render(); });
+  $('#x').addEventListener('click', () => { synth?.cancel(); const f = S && S.free; if (f) S = null; else pauseClock(); screen = f ? 'review' : 'home'; render(); });
+  if (free) { showCard(); return; }
+  $('#fin').addEventListener('click', () => { synth?.cancel(); clearInterval(ticker); document.title = 'Miftah'; finishSession(true); });
   const tick = () => {
-    const left = P.session ? P.session.endsAt - Date.now() : 0;
+    const left = remaining();
     $('#clock').textContent = mmss(left);
     $('#bar').style.width = `${Math.min(100, (1 - left / SESSION_MS) * 100)}%`;
     document.title = `${mmss(left)} · Miftah`;
@@ -398,7 +466,12 @@ function showCard() {
   const box = $('#card'); if (!box || !S) return;
   S.key = null;
   const c = nextCard(); S.card = c;
-  if (!c) { box.innerHTML = ''; return; }
+  if (S.free) { const bar = $('#bar'); if (bar) bar.style.width = `${(S.done / FREE_CARDS) * 100}%`; }
+  else { const fin = $('#fin'); if (fin) fin.hidden = !canFinish(); }
+  if (!c) {
+    if (S.free) { S = null; screen = 'review'; chime(); render(); return; }
+    box.innerHTML = ''; return;
+  }
   S.last = c.id;
   const it = ITEMS[c.id];
   const next = (ms = 0) => setTimeout(() => { if (screen === 'lesson' && S && S.card === c) showCard(); }, ms);
@@ -427,10 +500,10 @@ function introCard(box, c, it, next) {
   }
   if (it.kind === 'pair') {
     box.innerHTML = `<div class="card"><div class="glyph">${contours(it.pattern, 84)}</div>
-        <div class="mid" lang="zh-CN">${esc(it.hz)}</div><div class="py">${esc(it.py)}</div><div class="en">${esc(it.en)}</div>
+        <div class="mid" lang="zh-CN">${esc(it.hz)}</div>${pinyin(it.py)}<div class="en">${esc(it.en)}</div>
         <button class="speak" id="s" aria-label="Play">${ICON.speak}</button>
         <div class="gap"></div><button class="btn" id="n">Next</button></div>`;
-    $('#s').addEventListener('click', () => say(it.hz, true)); setTimeout(() => say(it.hz), 250);
+    playBtn($('#s'), it.hz); setTimeout(() => say(it.hz), 250);
     $('#n').addEventListener('click', () => next());
     return;
   }
@@ -439,28 +512,31 @@ function introCard(box, c, it, next) {
   box.innerHTML = `<div class="card">
       <div class="${sentence ? 'mid' : 'big'}" lang="zh-CN">${esc(it.hz)}</div>
       ${it.hint ? `<div class="hint" lang="zh-CN">${esc(it.hint)}</div>` : ''}
-      <div class="py">${esc(it.py)}</div><div class="en">${esc(it.en)}</div>
-      <button class="speak" id="s" aria-label="Play">${ICON.speak}</button>
+      ${pinyin(it.py)}<div class="en">${esc(it.en)}</div>
+      <button class="speak" id="s" aria-label="Play (tap again for slow)">${ICON.speak}</button>
       <div class="gap"></div><button class="btn" id="n">Next</button></div>`;
-  $('#s').addEventListener('click', () => say(it.hz, true));
+  playBtn($('#s'), it.hz);
   setTimeout(() => say(it.hz), 250);
-  $('#n').addEventListener('click', () => {
-    box.innerHTML = `<div class="card">
-        <div class="mouth">${ICON.mouth}</div>
-        <div class="${sentence ? 'mid' : 'big'} soft" lang="zh-CN">${esc(it.hz)}</div><div class="py">${esc(it.py)}</div>
-        <button class="speak" id="s" aria-label="Play">${ICON.speak}</button>
-        <div class="gap"></div><button class="btn" id="n">Said it</button></div>`;
-    $('#s').addEventListener('click', () => say(it.hz, true));
-    setTimeout(() => say(it.hz, true), 200);
-    $('#n').addEventListener('click', () => next());
-    $('#n').focus({ preventScroll: true });
-  });
+  $('#n').addEventListener('click', () => shadowStep(box, it, sentence, next));
+  $('#n').focus({ preventScroll: true });
+}
+
+// Say it aloud (shadowing), then continue.
+function shadowStep(box, it, sentence, next) {
+  box.innerHTML = `<div class="card">
+      <div class="mouth">${ICON.mouth}</div>
+      <div class="${sentence ? 'mid' : 'big'} soft" lang="zh-CN">${esc(it.hz)}</div>${pinyin(it.py)}
+      <button class="speak" id="s" aria-label="Play (tap again for slow)">${ICON.speak}</button>
+      <div class="gap"></div><button class="btn" id="n">Said it</button></div>`;
+  playBtn($('#s'), it.hz);
+  setTimeout(() => say(it.hz, true), 200);
+  $('#n').addEventListener('click', () => next());
   $('#n').focus({ preventScroll: true });
 }
 
 function choiceCard(box, c, it, next) {
   let prompt;
-  if (c.type === 'read') prompt = `<div class="big" lang="zh-CN">${esc(it.hz)}</div>${c.bare ? '' : `<div class="py">${esc(it.py)}</div>`}`;
+  if (c.type === 'read') prompt = `<div class="big" lang="zh-CN">${esc(it.hz)}</div>${c.bare ? '' : pinyin(it.py)}`;
   else if (c.type === 'recall') prompt = `<div class="prompt-en">${esc(it.en)}</div>`;
   else if (c.type === 'listen') prompt = `<button class="speak lg" id="s" aria-label="Play">${ICON.speakLg}</button>`;
   else prompt = `<div class="big" lang="zh-CN">${esc(it.hz)}</div><button class="speak" id="s" aria-label="Play">${ICON.speak}</button>`;
@@ -469,7 +545,7 @@ function choiceCard(box, c, it, next) {
       <div class="opts ${c.type === 'tone' ? 'four' : ''}">${c.options.map((o, i) => `<button class="opt ${kind}" data-i="${i}">${
         kind === 'h' ? `<span lang="zh-CN">${esc(o.t)}</span><small>${esc(o.py)}</small>` : esc(o.t)}</button>`).join('')}</div>
       <div class="after" id="after"></div></div>`;
-  $('#s')?.addEventListener('click', () => say(it.hz, true));
+  playBtn($('#s'), it.hz);
   if (c.type === 'listen' || c.type === 'tone') setTimeout(() => say(it.hz, c.type === 'listen'), 250);
   let locked = false;
   const answer = (i) => {
@@ -491,7 +567,7 @@ function sayCard(box, c, it, next) {
       <div class="after" id="after"><button class="btn ghost" id="show">Show</button></div></div>`;
   const show = () => {
     say(it.hz);
-    $('#after').innerHTML = `<div class="big" lang="zh-CN">${esc(it.hz)}</div><div class="py">${esc(it.py)}</div>
+    $('#after').innerHTML = `<div class="big" lang="zh-CN">${esc(it.hz)}</div>${pinyin(it.py)}
       <div class="self"><button class="selfb no" id="no" aria-label="Didn't know">${ICON.cross}</button><button class="selfb yes" id="yes" aria-label="Knew it">${ICON.check}</button></div>`;
     const done = (ok) => { grade(c.id, ok); next(); };
     $('#no').addEventListener('click', () => done(false)); $('#yes').addEventListener('click', () => done(true));
@@ -507,7 +583,7 @@ function toneCard(box, c, it, next) {
       ${hear ? `<button class="speak lg" id="s" aria-label="Play">${ICON.speakLg}</button>` : `<div class="mid">${esc(py)}</div>`}
       <div class="opts four tones">${[1, 2, 3, 4].map((t) => `<button class="opt" data-t="${t}" aria-label="Tone ${t}">${contour(t, 44)}</button>`).join('')}</div>
       <div class="after" id="after"></div></div>`;
-  if (hear) { $('#s').addEventListener('click', () => say(hz, true)); setTimeout(() => say(hz, true), 250); }
+  if (hear) { playBtn($('#s'), hz); setTimeout(() => say(hz, true), 250); }
   let locked = false;
   const answer = (t) => {
     if (locked) return; locked = true;
@@ -528,7 +604,7 @@ function pairCard(box, c, it, next) {
       ${hear ? `<button class="speak lg" id="s" aria-label="Play">${ICON.speakLg}</button>` : `<div class="mid">${esc(py)}</div>`}
       <div class="opts two">${c.options.map((p, i) => `<button class="opt pairopt" data-i="${i}">${contours(p, 34)}</button>`).join('')}</div>
       <div class="after" id="after"></div></div>`;
-  if (hear) { $('#s').addEventListener('click', () => say(hz, true)); setTimeout(() => say(hz, true), 250); }
+  if (hear) { playBtn($('#s'), hz); setTimeout(() => say(hz, true), 250); }
   let locked = false;
   const answer = (i) => {
     if (locked) return; locked = true;
@@ -556,7 +632,7 @@ function buildCard(box, c, it, next) {
       <div class="slots" id="slots"></div>
       <div class="pool" id="pool">${chips.map((w, i) => `<button class="chip" data-i="${i}"><span class="h" lang="zh-CN">${esc(w.hz)}</span><span class="p">${esc(w.py)}</span></button>`).join('')}</div>
       <div class="after" id="after"></div></div>`;
-  $('#s').addEventListener('click', () => say(it.hz, true));
+  playBtn($('#s'), it.hz);
   setTimeout(() => say(it.hz), 250);
   const slots = $('#slots'); let locked = false;
   const text = () => placed.map((i) => chips[i].hz).join('');
@@ -588,8 +664,10 @@ function render() {
   document.title = 'Miftah';
   if (!me) return authView();
   if (!P.lang) return chooseView();
-  if (screen === 'lesson' && P.session && Date.now() < P.session.endsAt) { if (!S) openLesson(); else lessonView(); return; }
+  if (screen === 'lesson' && S && S.free) return lessonView();
+  if (screen === 'lesson' && sessionOpen()) { if (!S || S.free) openLesson(); else lessonView(); return; }
   if (screen === 'end') return endView();
+  if (screen === 'review') return reviewView();
   screen = 'home';
   homeView();
 }
