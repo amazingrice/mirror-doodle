@@ -4,7 +4,8 @@
 //   CLOUDFLARE_API_TOKEN=... CLOUDFLARE_ACCOUNT_ID=... node scripts/setup-cloudflare.mjs
 //
 // Creates (if missing): D1 database, Pages project, custom domain + DNS CNAME.
-// Then applies DB migrations and deploys ./public with its Pages Functions.
+// Then applies DB migrations and deploys the site + API as one bundled worker
+// (scripts/build-worker.mjs), using a plain account token — no wrangler asset upload.
 //
 // Token permissions needed:
 //   Account → Cloudflare Pages: Edit, Account → D1: Edit,
@@ -14,6 +15,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { buildWorker } from './build-worker.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TOKEN = process.env.CLOUDFLARE_API_TOKEN;
@@ -97,8 +99,24 @@ const pagesHost = project.subdomain || `${PROJECT}.pages.dev`;
 step('Applying D1 migrations (remote)');
 wrangler('d1', 'migrations', 'apply', DB_NAME, '--remote');
 
-step('Deploying site + API functions');
-wrangler('pages', 'deploy', 'public', '--project-name', PROJECT, '--branch', BRANCH, '--commit-dirty=true');
+step('Binding D1 to the Pages project');
+await cf('PATCH', `/accounts/${ACCOUNT}/pages/projects/${PROJECT}`, {
+  deployment_configs: ['production', 'preview'].reduce((o, env) => ({ ...o, [env]: { d1_databases: { DB: { id: dbId } }, compatibility_date: '2025-01-01' } }), {}),
+});
+
+step('Deploying site + API (single worker bundle, direct upload)');
+{
+  const form = new FormData();
+  form.append('branch', BRANCH);
+  form.append('manifest', '{}');
+  form.append('_worker.js', new Blob([await buildWorker()], { type: 'application/javascript+module' }), '_worker.js');
+  const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/pages/projects/${PROJECT}/deployments`, {
+    method: 'POST', headers: { authorization: `Bearer ${TOKEN}` }, body: form,
+  });
+  const data = await res.json();
+  if (!res.ok || !data.success) throw new Error(`Deploy failed: ${JSON.stringify(data.errors)}`);
+  console.log(`  deployment ${data.result.short_id} → ${data.result.url}`);
+}
 
 // 4. Custom domain ----------------------------------------------------------
 step(`Custom domain ${DOMAIN}`);
@@ -124,4 +142,4 @@ if (!zones.length) {
   else { await cf('POST', `/zones/${zoneId}/dns_records`, record); console.log('  created record'); }
 }
 
-console.log(`\n✅ Done. Your app: https://${PROJECT}.pages.dev  and  https://${DOMAIN} (SSL can take a few minutes to activate).`);
+console.log(`\n✅ Done. Your app: https://${pagesHost}  and  https://${DOMAIN} (SSL can take a few minutes to activate).`);

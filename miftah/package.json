@@ -10,6 +10,7 @@
     "setup:cloudflare": "node scripts/setup-cloudflare.mjs"
   },
   "devDependencies": {
+    "esbuild": "^0.25.0",
     "wrangler": "^4.0.0"
   }
 }

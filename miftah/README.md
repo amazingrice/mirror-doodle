@@ -11,6 +11,8 @@ A small, fast website for learning Mandarin Chinese, built for Cloudflare (Pages
 
 **Stack**: plain HTML/CSS/JS front end (no build step) · Cloudflare Pages Functions (`functions/api`) · Cloudflare D1 (SQLite) · passwords hashed with PBKDF2-SHA256, sessions are random tokens stored hashed in D1 behind an HttpOnly cookie.
 
+**Status:** deployed at https://miftah.itqaniworks.com (Pages project `miftah`, D1 `miftah-db`).
+
 ## Run locally
 ```bash
 cd miftah
@@ -30,7 +32,7 @@ npm run dev          # applies migrations to a local D1, serves http://localhost
    export CLOUDFLARE_API_TOKEN=...   CLOUDFLARE_ACCOUNT_ID=...
    npm run setup:cloudflare
    ```
-   It creates the D1 database and Pages project, applies migrations, deploys the site + API, attaches the custom domain `miftah.itqaniworks.com` and creates its proxied DNS CNAME.
+   It creates the D1 database and Pages project, applies migrations, deploys the site + API (bundled into a single worker by `scripts/build-worker.mjs`), attaches the custom domain `miftah.itqaniworks.com` and creates its proxied DNS CNAME.
 4. **Auto-deploy on every push to `main`:** add `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` as repository secrets (Settings → Secrets and variables → Actions). `.github/workflows/deploy-miftah.yml` does the rest.
 
 ## Adding more lessons or languages
