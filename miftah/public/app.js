@@ -17,9 +17,8 @@
 
 const { course: COURSE, TONES, PAIRS } = window.MIFTAH;
 const ITEMS = Object.fromEntries(COURSE.flatMap((l) => l.items).map((i) => [i.id, i]));
-const SESSION_MS = 15 * 60 * 1000;
-const REVIEW_MS = 3 * 60 * 1000;
-const SENTENCE_AT_MS = 11 * 60 * 1000;
+const REVIEW_CAP = 20;   // due words reviewed at the start of a day
+const TEST_DAY_CAP = 24; // words on a test day
 const INTERVALS = [0, 1, 3, 7, 14, 30, 60]; // days until next review, by box
 
 const app = document.getElementById('app');
@@ -112,7 +111,7 @@ async function loadProgress() {
   else if (ok(local)) P = local;
   else if (server && server.v === 2) P = { ...blank(), lang: server.lang, days: server.days || {} }; // new course: keep calendar
   else P = blank();
-  if (P.session && (P.session.date !== dateKey() || remaining() <= 0)) finishSession(false); // started yesterday = counts
+  if (P.session && P.session.date !== dateKey()) { P.session = null; save(0); } // unfinished yesterday: lesson repeats today
 }
 
 /* ---------- audio ---------- */
@@ -177,48 +176,86 @@ function grade(id, ok) {
   } else {
     st.w++; st.b = st.b > 2 ? 1 : 0; st.d = today; st.up = today;
   }
-  if (S) S.seen[id] = (S.seen[id] || 0) + 1;
+  if (S) { S.seen[id] = (S.seen[id] || 0) + 1; if (!ok) requeue(id); }
   save();
 }
 
-/* ---------- session engine ---------- */
-const remaining = () => (!P.session ? 0 : P.session.paused != null ? P.session.paused : P.session.endsAt - Date.now());
-const sessionOpen = () => !!P.session && P.session.date === dateKey() && remaining() > 0;
-function pauseClock() { if (P.session && P.session.paused == null) { P.session.paused = Math.max(0, P.session.endsAt - Date.now()); save(0); } }
-function runClock() { if (P.session && P.session.paused != null) { P.session.endsAt = Date.now() + P.session.paused; P.session.paused = null; save(0); } }
+/* ---------- session engine ----------
+   A day is a path of steps, no time limit (a stopwatch shows time spent):
+     1. review: words due today (spaced repetition — old words come back)
+     2. new: hear → see → say aloud, each checked again 1 and 3 steps later
+     3. sentence: hear, say, build it
+     4. test: every new word, recall + listening, until each is right
+   Any wrong answer comes back a few steps later until it is answered right.
+   Every 5 lessons a test day covers everything learned so far. */
+const spent = () => (!P.session ? 0 : (P.session.spent || 0) + (P.session.since ? Date.now() - P.session.since : 0));
+const sessionOpen = () => !!P.session && P.session.date === dateKey();
+function pauseClock() { if (P.session && P.session.since) { P.session.spent = spent(); P.session.since = null; save(0); } }
+function runClock() { if (P.session && !P.session.since) { P.session.since = Date.now(); save(0); } }
+const lessonKind = (n) => (n >= 0 && n < COURSE.length ? COURSE[n].kind : 'review');
 
 function startSession() {
   const today = dateKey();
-  if (P.days[today]) return;
-  P.session = { date: today, endsAt: Date.now() + SESSION_MS, paused: null, lesson: P.lesson < COURSE.length ? P.lesson : -1 };
+  if (P.days[today] && P.days[today].done) return;
+  P.session = { date: today, spent: 0, since: null, lesson: P.lesson < COURSE.length ? P.lesson : -1 };
   P.days[today] = { done: false, n: 0 };
   save(0);
   try { actx ||= new (window.AudioContext || window.webkitAudioContext)(); actx.resume?.(); } catch { /* optional */ }
   openLesson();
 }
 
+function buildPath(n) {
+  const today = dayNum();
+  const kind = lessonKind(n);
+  const items = kind === 'words' || kind === 'tones' || kind === 'pairs' ? COURSE[n].items : [];
+  const newIds = items.map((i) => i.id);
+  const q = [];
+  const known = (id) => ITEMS[id] && P.items[id];
+  // 1. review of due items (weakest first)
+  if (kind !== 'test') {
+    Object.keys(P.items).filter((id) => known(id) && !newIds.includes(id) && P.items[id].d <= today)
+      .sort((x, y) => P.items[x].b - P.items[y].b).slice(0, REVIEW_CAP)
+      .forEach((id) => q.push({ t: 'drill', id, stage: 'review' }));
+  }
+  // test day / after the course: test across everything learned
+  if (kind === 'test' || kind === 'review') {
+    const pool = Object.keys(P.items).filter((id) => known(id) && ['word', 'sentence'].includes(ITEMS[id].kind));
+    const chosen = shuffle(pool).sort((x, y) => P.items[x].b - P.items[y].b).slice(0, TEST_DAY_CAP);
+    if (chosen.length) q.push({ t: 'testgate' });
+    shuffle(chosen).forEach((id) => q.push({ t: 'drill', id, stage: 'test' }));
+    return q;
+  }
+  // 2. new items, each checked again a little later (expanding retrieval)
+  const fresh = items.filter((i) => i.kind !== 'sentence');
+  fresh.forEach((it, i) => {
+    if (!P.items[it.id]) q.push({ t: 'intro', id: it.id });
+    if (i >= 1) q.push({ t: 'drill', id: fresh[i - 1].id, stage: 'check1' });
+    if (i >= 3) q.push({ t: 'drill', id: fresh[i - 3].id, stage: 'check2' });
+  });
+  if (fresh.length) q.push({ t: 'drill', id: fresh[fresh.length - 1].id, stage: 'check1' });
+  fresh.slice(Math.max(0, fresh.length - 3)).forEach((it) => q.push({ t: 'drill', id: it.id, stage: 'check2' }));
+  // 3. sentence
+  const sent = items.find((i) => i.kind === 'sentence');
+  if (sent) { if (!P.items[sent.id]) q.push({ t: 'intro', id: sent.id }); q.push({ t: 'drill', id: sent.id, stage: 'build' }); }
+  // 4. lesson test
+  q.push({ t: 'testgate' });
+  const test = [];
+  if (kind === 'words') fresh.forEach((it) => { test.push({ t: 'drill', id: it.id, stage: 'test', as: 'recall' }); test.push({ t: 'drill', id: it.id, stage: 'test', as: canHear() ? 'listen' : 'read' }); });
+  else for (let i = 0; i < 12; i++) test.push({ t: 'drill', id: pick(fresh).id, stage: 'test' });
+  q.push(...shuffle(test));
+  return q;
+}
+
 function openLesson() {
   runClock();
-  const lesson = P.session.lesson >= 0 ? COURSE[P.session.lesson] : null;
-  const items = lesson ? lesson.items : [];
-  const today = dayNum();
-  const newIds = items.map((i) => i.id);
-  S = {
-    newIds,
-    intro: items.filter((i) => i.kind !== 'sentence' && !P.items[i.id]).map((i) => i.id),
-    sentence: (items.find((i) => i.kind === 'sentence') || {}).id || null,
-    sentenceDone: false,
-    review: shuffle(Object.keys(P.items).filter((id) => ITEMS[id] && !newIds.includes(id) && P.items[id].d <= today)),
-    retest: [], seen: {}, last: null, card: null, practiced: 0,
-  };
-  if (S.sentence && P.items[S.sentence]) S.sentenceDone = true;
+  if (!(S && !S.free && S.date === P.session.date)) S = { date: P.session.date, q: buildPath(P.session.lesson), done: 0, cur: null, card: null, seen: {} };
   screen = 'lesson';
   render();
 }
 
 function finishSession(show = true) {
   const s = P.session; if (!s) return;
-  P.days[s.date] = { ...(P.days[s.date] || {}), done: true };
+  P.days[s.date] = { ...(P.days[s.date] || {}), done: true, ms: spent() };
   if (s.lesson >= 0 && P.lesson === s.lesson) P.lesson = s.lesson + 1;
   P.session = null;
   save(0);
@@ -226,56 +263,45 @@ function finishSession(show = true) {
   if (show) { chime(); screen = 'end'; render(); }
 }
 
-// Finishing early is allowed once today's new words, their re-tests and the sentence are done.
-const canFinish = () => !!S && !S.free && !S.intro.length && !S.retest.length && !S.review.length
-  && (S.sentence ? S.sentenceDone : S.practiced >= 10);
-const elapsed = () => (P.session ? SESSION_MS - remaining() : 0);
+// Wrong answers come back a few steps later until answered right.
+// At most 3 retries per item per day; after that spaced repetition brings it back tomorrow.
+function requeue(id) {
+  if (!S || !S.cur || S.cur.id !== id) return;
+  S.fails = S.fails || {};
+  S.fails[id] = (S.fails[id] || 0) + 1;
+  if (S.fails[id] > 3) return;
+  S.q.splice(Math.min(3, S.q.length), 0, { ...S.cur, stage: S.cur.stage === 'build' ? 'build' : 'retry' });
+}
 
-// Untimed revision outside the daily lesson: a short set of practice cards.
+// Untimed revision outside the daily lesson.
 const FREE_CARDS = 12;
 function openFree() {
-  S = { free: true, done: 0, newIds: [], intro: [], sentence: null, sentenceDone: true, review: [], retest: [], seen: {}, last: null, card: null, practiced: 0 };
+  const today = dayNum();
+  const pool = Object.keys(P.items).filter((id) => ITEMS[id]);
+  const weight = (id) => { const st = P.items[id]; return 1 + (st.d <= today ? 4 : 0) + Math.max(0, 4 - st.b) + Math.min(st.w, 4) * (ITEMS[id].kind === 'tone' || ITEMS[id].kind === 'pair' ? 0.3 : 1); };
+  const q = [];
+  for (let k = 0; k < FREE_CARDS && pool.length; k++) {
+    const ws = pool.map(weight); let r = Math.random() * ws.reduce((x, y) => x + y, 0);
+    const i = Math.max(0, ws.findIndex((w) => (r -= w) < 0));
+    q.push({ t: 'drill', id: pool[i], stage: 'practice' });
+    if (pool.length > 4) pool.splice(i, 1);
+  }
+  S = { free: true, q, done: 0, cur: null, card: null, seen: {} };
   screen = 'lesson';
   render();
 }
 
 function nextCard() {
-  if (S.free) { if (S.done >= FREE_CARDS) return null; S.done++; }
-  // 1. re-tests of just-introduced items
-  S.retest.forEach((r) => r.in--);
-  const due = S.retest.findIndex((r) => r.in <= 0);
-  if (due >= 0) { const r = S.retest.splice(due, 1)[0]; return drill(r.id, r.stage); }
-  // 2. warm-up review of items due today
-  if (elapsed() < REVIEW_MS && S.review.length) return drill(S.review.shift(), 'review');
-  // 3. new items
-  if (S.intro.length) {
-    const id = S.intro.shift();
-    S.retest.push({ id, in: 2, stage: 'check1' }, { id, in: 5, stage: 'check2' });
-    return { type: 'intro', id };
-  }
-  // 4. sentence of the day
-  if (S.sentence && !S.sentenceDone && (elapsed() >= SENTENCE_AT_MS || S.practiced >= 14)) {
-    S.sentenceDone = true;
-    S.retest.push({ id: S.sentence, in: 1, stage: 'build' });
-    return { type: 'intro', id: S.sentence };
-  }
-  // 5. mixed practice, weighted toward today's items, due items and weak items
-  S.practiced++;
-  const today = dayNum();
-  const pool = Object.keys(P.items).filter((id) => ITEMS[id] && id !== S.last);
-  if (!pool.length) return null;
-  const weight = (id) => {
-    const st = P.items[id]; let w = 1;
-    if (S.newIds.includes(id)) w += Math.max(0, 8 - 2 * (S.seen[id] || 0));
-    if (st.d <= today) w += 4;
-    if ((ITEMS[id].kind === 'tone' || ITEMS[id].kind === 'pair') && !S.newIds.includes(id)) w *= 0.25; // on word days, tones are light upkeep
-    return w + Math.max(0, 4 - st.b) + Math.min(st.w, 4);
-  };
-  const ws = pool.map(weight); let r = Math.random() * ws.reduce((a, b) => a + b, 0);
-  return drill(pool[ws.findIndex((w) => (r -= w) < 0)] || pool[0], 'practice');
+  const e = S.q.shift();
+  S.cur = e || null;
+  if (!e) return null;
+  S.done++;
+  if (e.t === 'intro') return { type: 'intro', id: e.id };
+  if (e.t === 'testgate') return { type: 'gate', id: null };
+  return drill(e.id, e.stage, e.as);
 }
 
-function drill(id, stage) {
+function drill(id, stage, as) {
   const it = ITEMS[id];
   if (it.kind === 'tone') return { type: 'tone', id, stim: pick(TONES[it.tone]), answer: it.tone };
   if (it.kind === 'pair') { const s = pick(PAIRS); return { type: 'pair', id, stim: s, options: pairOptions(s[2]) }; }
@@ -283,7 +309,9 @@ function drill(id, stage) {
   const b = P.items[id] ? P.items[id].b : 0;
   const hear = canHear();
   let types;
-  if (stage === 'check1') types = hear ? ['listen'] : ['read'];
+  if (as) types = [as];
+  else if (stage === 'check1') types = hear ? ['listen'] : ['read'];
+  else if (stage === 'retry') types = ['recall', hear ? 'listen' : 'read'];
   else if (stage === 'check2') types = ['recall'];
   else if (stage === 'review') types = b >= 2 ? ['say', 'say', 'recall'] : ['recall', hear ? 'listen' : 'read'];
   else if (b === 0) types = [hear ? 'listen' : 'read', 'read'];
@@ -314,9 +342,10 @@ function options(it, type) {
 
 /* ---------- views ---------- */
 function header() {
-  return `<header class="top"><div class="mark">Miftah<span lang="ar">مفتاح</span></div>${me ? '<button class="link" id="out">Sign out</button>' : ''}</header>`;
+  return `<header class="top"><button class="mark" id="home" aria-label="Home">Miftah<span lang="ar">مفتاح</span></button>${me ? '<button class="link" id="out">Sign out</button>' : ''}</header>`;
 }
 function bindHeader() {
+  $('#home')?.addEventListener('click', () => { if (P.lang) { screen = 'home'; render(); } });
   $('#out')?.addEventListener('click', async () => {
     await flush();
     try { await api('POST', '/api/logout'); } catch { /* ignore */ }
@@ -383,29 +412,25 @@ function homeView() {
   const dayNo = dayIndex();
   const active = sessionOpen();
   const done = P.days[today] && P.days[today].done;
+  const glyph = lessonKind(active ? P.session.lesson : P.lesson) === 'test' ? '考' : '学';
   const canReview = Object.keys(P.items).some((id) => ITEMS[id] && ITEMS[id].kind === 'word');
   const review = canReview ? '<button class="link review-link" id="rev">Review</button>' : '';
   let body;
   if (done) body = `${calendar()}<div class="next-in" id="next"></div>${review}`;
-  else if (active) body = `<div class="day">Day ${dayNo}</div><div class="home-han" lang="zh-CN">学</div><button class="btn" id="go">Continue · <span id="rem">${mmss(remaining())}</span></button>${review}`;
-  else body = `<div class="day">Day ${dayNo}</div><div class="home-han" lang="zh-CN">学</div><button class="btn" id="go">Start</button>${review}`;
+  else body = `<div class="day">Day ${dayNo}</div><div class="home-han" lang="zh-CN">${glyph}</div><button class="btn" id="go">${active ? 'Continue' : 'Start'}</button>${review}`;
   app.innerHTML = `${header()}<main class="stage home">${body}</main>`;
   bindHeader();
   $('#go')?.addEventListener('click', () => (active ? openLesson() : startSession()));
   $('#rev')?.addEventListener('click', () => { screen = 'review'; render(); });
-  const tick = () => {
-    if (active) {
-      const left = remaining();
-      if (left <= 0) { finishSession(false); render(); return; }
-      const r = $('#rem'); if (r) r.textContent = mmss(left);
-    } else if (done) {
+  if (done) {
+    const tick = () => {
       const mid = new Date(); mid.setHours(24, 0, 0, 0);
-      const s = Math.max(0, Math.floor((mid - Date.now()) / 1000));
-      const el = $('#next'); if (el) el.textContent = `${pad(Math.floor(s / 3600))}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`;
-      if (s === 0) render();
-    }
-  };
-  tick(); ticker = setInterval(tick, 1000);
+      const sec = Math.max(0, Math.floor((mid - Date.now()) / 1000));
+      const el = $('#next'); if (el) el.textContent = `${pad(Math.floor(sec / 3600))}:${pad(Math.floor(sec / 60) % 60)}:${pad(sec % 60)}`;
+      if (sec === 0) render();
+    };
+    tick(); ticker = setInterval(tick, 1000);
+  }
 }
 
 function endView() {
@@ -443,21 +468,14 @@ function lessonView() {
   const free = S && S.free;
   app.innerHTML = `<div class="lessonbar"><div class="row">
       <button class="close" id="x" aria-label="Close">${ICON.close}</button>
-      <div class="clock" id="clock" role="timer">${free ? '' : mmss(remaining())}</div>
-      <button class="close fin" id="fin" aria-label="Finish" hidden>${ICON.fin}</button></div>
+      <div class="clock ${free ? '' : 'up'}" id="clock" role="timer">${free ? '' : mmss(spent())}</div><span></span></div>
       <div class="track"><b id="bar"></b></div></div>
     <main class="stage" id="card"></main>`;
-  $('#x').addEventListener('click', () => { synth?.cancel(); const f = S && S.free; if (f) S = null; else pauseClock(); screen = f ? 'review' : 'home'; render(); });
-  if (free) { showCard(); return; }
-  $('#fin').addEventListener('click', () => { synth?.cancel(); clearInterval(ticker); document.title = 'Miftah'; finishSession(true); });
-  const tick = () => {
-    const left = remaining();
-    $('#clock').textContent = mmss(left);
-    $('#bar').style.width = `${Math.min(100, (1 - left / SESSION_MS) * 100)}%`;
-    document.title = `${mmss(left)} · Miftah`;
-    if (left <= 0) { clearInterval(ticker); document.title = 'Miftah'; finishSession(true); }
-  };
-  tick(); ticker = setInterval(tick, 250);
+  $('#x').addEventListener('click', () => { synth?.cancel(); const f = S && S.free; if (f) S = null; else { pauseClock(); if (S && S.cur) { S.q.unshift(S.cur); S.done--; S.cur = null; } } screen = f ? 'review' : 'home'; render(); });
+  if (!free) {
+    const tick = () => { const el = $('#clock'); if (el) el.textContent = mmss(spent()); };
+    tick(); ticker = setInterval(tick, 500);
+  }
   showCard();
 }
 
@@ -466,17 +484,23 @@ function showCard() {
   const box = $('#card'); if (!box || !S) return;
   S.key = null;
   const c = nextCard(); S.card = c;
-  if (S.free) { const bar = $('#bar'); if (bar) bar.style.width = `${(S.done / FREE_CARDS) * 100}%`; }
-  else { const fin = $('#fin'); if (fin) fin.hidden = !canFinish(); }
+  const bar = $('#bar'); if (bar) bar.style.width = `${((S.done - (c ? 1 : 0)) / Math.max(1, S.done - (c ? 1 : 0) + S.q.length + (c ? 1 : 0))) * 100}%`;
   if (!c) {
     if (S.free) { S = null; screen = 'review'; chime(); render(); return; }
-    box.innerHTML = ''; return;
+    clearInterval(ticker); pauseClock(); finishSession(true); return;
   }
-  S.last = c.id;
   const it = ITEMS[c.id];
   const next = (ms = 0) => setTimeout(() => { if (screen === 'lesson' && S && S.card === c) showCard(); }, ms);
-  const view = { intro: introCard, tone: toneCard, pair: pairCard, build: buildCard, say: sayCard }[c.type] || choiceCard;
+  const view = { gate: gateCard, intro: introCard, tone: toneCard, pair: pairCard, build: buildCard, say: sayCard }[c.type] || choiceCard;
   view(box, c, it, next);
+}
+
+// The lesson test begins: 考 (kǎo, "test").
+function gateCard(box, c, it, next) {
+  box.innerHTML = `<div class="card"><div class="big gate" lang="zh-CN">考</div><div class="py">kǎo</div>
+      <div class="gap"></div><button class="btn" id="n">Start</button></div>`;
+  $('#n').addEventListener('click', () => next()); $('#n').focus({ preventScroll: true });
+  S.key = (e) => { if (e.key === 'Enter') next(); };
 }
 
 function wrongThen(next, html) {
@@ -671,6 +695,8 @@ function render() {
   screen = 'home';
   homeView();
 }
+
+if (/[?&]e2e\b/.test(location.search)) window.__miftah = () => S; // test hook
 
 (async function init() {
   try { me = (await api('GET', '/api/me')).user; } catch { me = null; }

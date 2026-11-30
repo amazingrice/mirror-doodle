@@ -86,12 +86,13 @@
     { kind: 'tones', items: [1, 2, 3, 4].map((t) => ({ id: 't' + t, kind: 'tone', tone: t, hz: TONES[t][0][0], py: TONES[t].slice(0, 3).map((x) => x[1]).join(' · ') })) },
     { kind: 'pairs', items: [['中国', 'Zhōngguó', '12', 'China'], ['老师', 'lǎoshī', '31', 'teacher'], ['学校', 'xuéxiào', '24', 'school'], ['再见', 'zàijiàn', '44', 'goodbye']]
       .map(([hz, py, p, en]) => ({ id: 'tp:' + hz, kind: 'pair', pattern: p, hz, py, en })) },
-    ...WORDS.map((items) => ({
+    // after every 5 word lessons: a test day over everything learned so far
+    ...WORDS.flatMap((items, i) => [{
       kind: 'words',
       items: items.map(([hz, py, en, x]) => Array.isArray(x)
         ? { id: 's:' + hz, kind: 'sentence', hz, py, en, words: x }
         : { id: hz, kind: 'word', hz, py, en, hint: x || null }),
-    })),
+    }, ...((i + 1) % 5 === 0 ? [{ kind: 'test', items: [] }] : [])]),
   ];
   course.forEach((l, n) => l.items.forEach((i) => { i.lesson = n; }));
   window.MIFTAH = { course, TONES, PAIRS };

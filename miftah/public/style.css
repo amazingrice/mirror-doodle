@@ -8,6 +8,7 @@
   --ok: #2f6b4f;
   --ok-bg: #e6efe9;
   --bad-bg: #f6e3e0;
+  --g-bg: #d7ecd9; --g-ink: #2f6b3f; --r-bg: #f7dad6; --r-ink: #a5352a;
   --han: "Songti SC", "STSong", "Noto Serif SC", "Noto Serif CJK SC", "Source Han Serif SC", "SimSun", serif;
   --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
   --ar: "Geeza Pro", "Noto Naskh Arabic", "Segoe UI", "Arial", sans-serif;
@@ -18,6 +19,7 @@
   :root {
     --paper: #141414; --ink: #edebe6; --muted: #8e8a83; --line: #2b2a28; --soft: #1f1e1c;
     --accent: #e0533f; --ok: #79b894; --ok-bg: #1b2a22; --bad-bg: #331c19;
+    --g-bg: #1f3a27; --g-ink: #9fd4ad; --r-bg: #3d211d; --r-ink: #f0a196;
     color-scheme: dark;
   }
 }
@@ -182,18 +184,21 @@ button { cursor: pointer; background: none; border: 0; }
 .tonerow { display: flex; gap: 6px; justify-content: center; align-items: center; height: 18px; margin-top: 6px; color: var(--muted); }
 .tonerow .neutral { width: 5px; height: 5px; border-radius: 50%; background: currentColor; display: block; margin: 0 8px; }
 
-/* journey calendar: Day 1, Day 2 ... grows with you */
-.journey { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; max-width: 380px; width: 100%; }
-.journey i { --s: 40px; width: var(--s); height: var(--s); border-radius: 50%; display: grid; place-items: center;
-  font: normal 600 calc(var(--s) * .34) var(--sans); font-variant-numeric: tabular-nums; }
-.journey.xl i { --s: 76px; } .journey.lg i { --s: 54px; } .journey.md i { --s: 40px; } .journey.sm { gap: 7px; } .journey.sm i { --s: 30px; }
-.journey i.done { background: var(--ink); color: var(--paper); }
-.journey i.miss { color: var(--muted); box-shadow: inset 0 0 0 1.5px var(--line); }
+/* journey calendar: Day 1, Day 2 ... grows with you. Squares: green = done, red = missed. */
+.journey { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 380px; width: 100%; }
+.journey i { --s: 40px; width: var(--s); height: var(--s); border-radius: calc(var(--s) * .22); display: grid; place-items: center;
+  font: normal 600 calc(var(--s) * .32) var(--sans); font-variant-numeric: tabular-nums; }
+.journey.xl i { --s: 78px; } .journey.lg i { --s: 54px; } .journey.md i { --s: 40px; } .journey.sm { gap: 6px; } .journey.sm i { --s: 30px; }
+.journey i.done { background: var(--g-bg); color: var(--g-ink); }
+.journey i.miss { background: var(--r-bg); color: var(--r-ink); }
 .journey i.today { color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--ink); }
-.journey i.ghost { color: var(--muted); opacity: .55; outline: 1.5px dashed var(--line); outline-offset: -1.5px; }
-.journey i.pop { background: var(--accent); color: #fff; animation: pop .7s cubic-bezier(.2, 1.6, .4, 1) .25s both; }
+.journey i.ghost { color: var(--muted); opacity: .5; outline: 1.5px dashed var(--line); outline-offset: -1.5px; }
+.journey i.pop { animation: pop .7s cubic-bezier(.2, 1.6, .4, 1) .25s both; box-shadow: inset 0 0 0 2px var(--g-ink); }
+@keyframes pop { 0% { transform: scale(0); } 100% { transform: scale(1); } }
 .journey + .next-in, .journey + .btn { margin-top: 44px; }
 .review-link { margin-top: 28px; font-size: 16px; }
+.gate { color: var(--accent); }
+button.mark { padding: 0; }
 
 /* review */
 .lessonbar.plain { padding-bottom: 6px; }
