@@ -185,11 +185,17 @@ async function putProgress(request, env) {
   if (!user) throw new HttpError(401, 'Not signed in');
   const body = await readJson(request);
   const data = body?.data;
-  if (!isPlainObject(data) || !isPlainObject(data.days) || !isPlainObject(data.lessons))
+  if (!isPlainObject(data))
     throw new HttpError(400, 'Invalid progress data');
   const text = JSON.stringify(data);
   if (text.length > MAX_PROGRESS_BYTES) throw new HttpError(413, 'Progress data too large');
   const now = Date.now();
+  // Ignore stale snapshots (older client timestamp than what is stored).
+  const current = await env.DB.prepare('SELECT data FROM progress WHERE user_id = ?').bind(user.id).first();
+  if (current) {
+    const stored = JSON.parse(current.data);
+    if (typeof stored.t === 'number' && typeof data.t === 'number' && data.t < stored.t) return json({ ok: true, stale: true });
+  }
   await env.DB.prepare(
     `INSERT INTO progress (user_id, data, updated_at) VALUES (?, ?, ?)
      ON CONFLICT(user_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`

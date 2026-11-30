@@ -5,6 +5,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { build } from 'esbuild';
+import { createHash } from 'node:crypto';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TYPES = {
@@ -22,6 +23,13 @@ export async function buildWorker() {
   for (const name of readdirSync(pub)) {
     const type = TYPES[path.extname(name)];
     if (type) assets['/' + name] = { type, body: readFileSync(path.join(pub, name), 'utf8') };
+  }
+  // Cache-bust: point index.html at content-hashed URLs so a deploy is picked up immediately.
+  const html = assets['/index.html'];
+  for (const [p, a] of Object.entries(assets)) {
+    if (p === '/index.html') continue;
+    const v = createHash('sha256').update(a.body).digest('hex').slice(0, 10);
+    html.body = html.body.split(`"${p}"`).join(`"${p}?v=${v}"`);
   }
 
   const entry = `
@@ -47,7 +55,7 @@ export async function buildWorker() {
         const asset = ASSETS[key];
         if (!asset) return new Response('Not found', { status: 404, headers: SECURITY });
         return new Response(request.method === 'HEAD' ? null : asset.body, {
-          headers: { ...SECURITY, 'content-type': asset.type, 'cache-control': key === '/index.html' ? 'no-cache' : 'public, max-age=300' },
+          headers: { ...SECURITY, 'content-type': asset.type, 'cache-control': key === '/index.html' ? 'no-cache' : url.search ? 'public, max-age=31536000, immutable' : 'no-cache' },
         });
       },
     };`;

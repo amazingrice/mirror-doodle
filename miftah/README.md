@@ -2,12 +2,14 @@
 
 A small, fast website for learning Mandarin Chinese, built for Cloudflare (Pages + D1).
 
-**Features**
-- 8 beginner lessons (80 words/phrases): hanzi, pinyin, English, text-to-speech
-- Flashcards, plus a quiz (Chinese→English, English→Chinese, and listening when the browser has a Chinese voice)
-- **15-minute focus timer** on every page (start / pause / reset, chime + notification, then a 5-minute break). Time spent with the timer running counts toward a daily 15-minute goal
-- **Accounts**: sign up / sign in, progress saved (XP, streak, words known, quiz scores, minutes studied) and synced across devices. Guests can learn first; their progress merges into the account when they sign up
-- Light/dark mode, mobile friendly, keyboard accessible
+**How it works**
+1. Create an account.
+2. Pick a language: العربية (coming soon) or 中文.
+3. One lesson per day. Press **Start** and a 15-minute session begins; the clock is always visible. When it ends, the day is done and the next lesson unlocks tomorrow (enforced per account, across devices).
+
+**Curriculum** (`public/content.js`, 22 days, 128 items): tones first (mā má mǎ mà ma), then high-frequency words in small sets of five, each day closing with a sentence built only from known words. Inside a session: new words are introduced one at a time (hanzi, pinyin, meaning, audio) and checked immediately, then the rest of the 15 minutes is mixed practice — read, recall, listen, tone and sentence-building — chosen by spaced repetition (Leitner boxes, intervals 1/2/4/7/15/30 days) so weak and due items come back first. After day 22 every session is review.
+
+**Design rules**: one action per screen, no explanatory copy, no emoji/gradients/card grids/animation flourishes, one accent colour (seal red) used only for the clock bar and wrong answers, serif Chinese type, light and dark mode.
 
 **Stack**: plain HTML/CSS/JS front end (no build step) · Cloudflare Pages Functions (`functions/api`) · Cloudflare D1 (SQLite) · passwords hashed with PBKDF2-SHA256, sessions are random tokens stored hashed in D1 behind an HttpOnly cookie.
 
