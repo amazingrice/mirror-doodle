@@ -19,6 +19,7 @@ const { course: COURSE, TONES, PAIRS } = window.MIFTAH;
 const ITEMS = Object.fromEntries(COURSE.flatMap((l) => l.items).map((i) => [i.id, i]));
 const REVIEW_CAP = 20;   // due words reviewed at the start of a day
 const TEST_DAY_CAP = 24; // words on a test day
+const MAX_LESSONS_PER_DAY = 2; // more than this piles up reviews
 const INTERVALS = [0, 1, 3, 7, 14, 30, 60]; // days until next review, by box
 
 const app = document.getElementById('app');
@@ -36,6 +37,7 @@ const SPEAKER = '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 
 const ICON = {
   speak: svg(SPEAKER), speakLg: svg(SPEAKER, 44, 1.4),
   close: svg('<path d="M6 6l12 12M18 6L6 18"/>', 22, 1.8),
+  back: svg('<path d="M15 5l-7 7 7 7"/>', 24, 1.8),
   check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 34, 1.8),
   cross: svg('<path d="M7 7l10 10M17 7L7 17"/>', 34, 1.8),
   fin: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 24, 1.9),
@@ -196,6 +198,7 @@ const lessonKind = (n) => (n >= 0 && n < COURSE.length ? COURSE[n].kind : 'revie
 
 function startSession() {
   const today = dateKey();
+  if (P.days[today] && P.days[today].done && (P.days[today].lessons || 1) >= MAX_LESSONS_PER_DAY) return;
   P.session = { date: today, spent: 0, since: null, lesson: P.lesson < COURSE.length ? P.lesson : -1 };
   P.days[today] = P.days[today] || { done: false, n: 0 }; // learning ahead keeps today green
   save(0);
@@ -254,7 +257,8 @@ function openLesson() {
 
 function finishSession(show = true) {
   const s = P.session; if (!s) return;
-  P.days[s.date] = { ...(P.days[s.date] || {}), done: true, ms: spent() };
+  const prev = P.days[s.date] || {};
+  P.days[s.date] = { ...prev, done: true, ms: (prev.done ? prev.ms || 0 : 0) + spent(), lessons: (prev.lessons || 0) + 1 };
   if (s.lesson >= 0 && P.lesson === s.lesson) P.lesson = s.lesson + 1;
   P.session = null;
   save(0);
@@ -406,26 +410,60 @@ function calendar(pop = false) {
   return `<div class="journey ${size}">${cells.join('')}</div>`;
 }
 
+/* Home: one big character, one main action, the last 7 days. */
+function weekStrip() {
+  const start = startKey(); const out = [];
+  for (let n = 6; n >= 0; n--) {
+    const dt = new Date(); dt.setDate(dt.getDate() - n); const k = dateKey(dt);
+    const rec = P.days[k];
+    let cls = 'pre';
+    if (rec && rec.done) cls = 'done';
+    else if (k === dateKey()) cls = 'today';
+    else if (start && k >= start) cls = 'miss';
+    out.push(`<i class="${cls}"></i>`);
+  }
+  return `<button class="week2" id="cal" aria-label="Calendar">${out.join('')}</button>`;
+}
+
 function homeView() {
   const today = dateKey();
-  const dayNo = dayIndex();
+  const rec = P.days[today] || {};
   const active = sessionOpen();
-  const done = P.days[today] && P.days[today].done;
-  const glyph = lessonKind(active ? P.session.lesson : P.lesson) === 'test' ? '考' : '学';
-  const canReview = Object.keys(P.items).some((id) => ITEMS[id]);
-  const review = canReview ? '<button class="link review-link" id="rev">Review</button>' : '';
-  let body;
-  if (done && !active) body = `${calendar()}<button class="btn next-lesson" id="go">Next lesson</button>${review}`;
-  else body = `<div class="day">Day ${dayNo}</div><div class="home-han" lang="zh-CN">${glyph}</div><button class="btn" id="go">${active ? 'Continue' : 'Start'}</button>${review}`;
-  app.innerHTML = `${header()}<main class="stage home">${body}</main>`;
+  const done = !!rec.done && !active;
+  const canMore = done && (rec.lessons || 1) < MAX_LESSONS_PER_DAY && P.lesson < COURSE.length + 999;
+  const kind = lessonKind(active ? P.session.lesson : P.lesson);
+  const hasItems = Object.keys(P.items).some((id) => ITEMS[id]);
+  const glyph = done ? `<div class="home-done">${ICON.check}</div>` : `<div class="home-han${kind === 'test' ? ' test' : ''}" lang="zh-CN">${kind === 'test' ? '考' : '学'}</div>`;
+  let main, second = '';
+  if (active) main = '<button class="btn" id="go">Continue</button>';
+  else if (!done) main = '<button class="btn" id="go">Start</button>';
+  else if (hasItems) main = '<button class="btn" id="rev">Review</button>';
+  else main = '';
+  if (!done && hasItems) second = '<button class="btn ghost" id="rev">Review</button>';
+  if (canMore) second = '<button class="btn ghost" id="go">Next lesson</button>';
+  app.innerHTML = `${header()}<main class="stage home">
+      <div class="day">Day ${dayIndex()}</div>
+      ${glyph}
+      <div class="actions">${main}${second}</div>
+      ${startKey() ? weekStrip() : ''}
+    </main>`;
   bindHeader();
   $('#go')?.addEventListener('click', () => (active ? openLesson() : startSession()));
   $('#rev')?.addEventListener('click', () => { screen = 'review'; render(); });
+  $('#cal')?.addEventListener('click', () => { screen = 'journey'; render(); });
+}
+
+const backBar = () => `<div class="lessonbar plain"><div class="row"><button class="close" id="back" aria-label="Home">${ICON.back}</button><span></span><span></span></div></div>`;
+const bindBack = () => $('#back').addEventListener('click', () => { synth?.cancel(); screen = 'home'; render(); });
+
+function journeyView() {
+  app.innerHTML = `${backBar()}<main class="stage">${calendar()}</main>`;
+  bindBack();
 }
 
 function endView() {
-  app.innerHTML = `${header()}<main class="stage end">${calendar(true)}<button class="btn" id="ok">OK</button></main>`;
-  bindHeader();
+  app.innerHTML = `${backBar()}<main class="stage end">${calendar(true)}<button class="btn" id="ok">Home</button></main>`;
+  bindBack();
   $('#ok').addEventListener('click', () => { screen = 'home'; render(); });
 }
 
@@ -435,14 +473,14 @@ function reviewView() {
   const tones = learned.filter((i) => i.kind === 'tone');
   const words = learned.filter((i) => i.kind === 'word' || i.kind === 'pair');
   const sents = learned.filter((i) => i.kind === 'sentence');
-  app.innerHTML = `<div class="lessonbar plain"><div class="row"><button class="close" id="x" aria-label="Back">${ICON.close}</button><span></span><span></span></div></div>
+  app.innerHTML = `${backBar()}
     <main class="revwrap">
       <button class="btn" id="practice">Practice</button>
       ${tones.length ? `<div class="tiles tones-row">${tones.map((t) => `<button class="tile" data-tone="${t.tone}" aria-label="Tone ${t.tone}">${contour(t.tone, 40)}</button>`).join('')}</div>` : ''}
       <div class="tiles">${words.map((w) => `<button class="tile" data-id="${esc(w.id)}" lang="zh-CN">${esc(w.hz)}</button>`).join('')}</div>
       ${sents.length ? `<div class="srows">${sents.map((w) => `<button class="srow" data-id="${esc(w.id)}" lang="zh-CN">${esc(w.hz)}</button>`).join('')}</div>` : ''}
     </main><div id="sheet"></div>`;
-  $('#x').addEventListener('click', () => { screen = 'home'; render(); });
+  bindBack();
   $('#practice').addEventListener('click', openFree);
   app.querySelectorAll('[data-tone]').forEach((b) => b.addEventListener('click', () => {
     const ex = TONES[+b.dataset.tone]; let k = 0;
@@ -689,6 +727,7 @@ function render() {
   if (screen === 'lesson' && sessionOpen()) { if (!S || S.free) openLesson(); else lessonView(); return; }
   if (screen === 'end') return endView();
   if (screen === 'review') return reviewView();
+  if (screen === 'journey') return journeyView();
   screen = 'home';
   homeView();
 }
