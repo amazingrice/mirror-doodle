@@ -1,11 +1,26 @@
 (() => {
 'use strict';
 
-/* ---------- basics ---------- */
-const COURSE = window.MIFTAH_COURSE;
+/* =========================================================================
+   Miftah — one 15-minute Chinese lesson a day.
+
+   Session plan (evidence-based):
+     0–3 min   retrieval of words due today (testing beats re-reading; spaced)
+     then      new items one at a time: hear → see (pinyin, meaning, character
+               + component story) → say it aloud (shadowing), each re-tested
+               2 and 5 cards later (expanding retrieval, immediate feedback)
+     then      mixed practice, recognition → recall as an item gets stronger
+     ~11 min   the day's sentence: hear, say, build from word tiles
+     rest      practice until the clock ends.
+   Days 1–2 train hearing tones (perceptual training with feedback).
+   ========================================================================= */
+
+const { course: COURSE, TONES, PAIRS } = window.MIFTAH;
 const ITEMS = Object.fromEntries(COURSE.flatMap((l) => l.items).map((i) => [i.id, i]));
 const SESSION_MS = 15 * 60 * 1000;
-const INTERVALS = [0, 1, 2, 4, 7, 15, 30]; // days until next review, by box
+const REVIEW_MS = 3 * 60 * 1000;
+const SENTENCE_AT_MS = 11 * 60 * 1000;
+const INTERVALS = [0, 1, 3, 7, 14, 30, 60]; // days until next review, by box
 
 const app = document.getElementById('app');
 const $ = (s, el = app) => el.querySelector(s);
@@ -17,21 +32,29 @@ const dateKey = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}
 const dayNum = (k = dateKey()) => Math.round(Date.parse(k + 'T00:00:00Z') / 86400000);
 const mmss = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${pad(Math.floor(s / 60))}:${pad(s % 60)}`; };
 
+const svg = (body, size = 30, sw = 1.6) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+const SPEAKER = '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6"/><path d="M18 6.5a7.5 7.5 0 0 1 0 11"/>';
 const ICON = {
-  speak: '<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6"/><path d="M18 6.5a7.5 7.5 0 0 1 0 11"/></svg>',
-  speakLg: '<svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6"/><path d="M18 6.5a7.5 7.5 0 0 1 0 11"/></svg>',
-  close: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
-  check: '<svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  speak: svg(SPEAKER), speakLg: svg(SPEAKER, 44, 1.4),
+  close: svg('<path d="M6 6l12 12M18 6L6 18"/>', 22, 1.8),
+  check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 34, 1.8),
+  cross: svg('<path d="M7 7l10 10M17 7L7 17"/>', 34, 1.8),
+  mouth: svg('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20.5c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><path d="M16.5 5.5a4 4 0 0 1 0 5"/><path d="M19.2 3a7.5 7.5 0 0 1 0 10"/>', 40, 1.5),
 };
+// Tone contour glyphs (pitch drawn as a line, high = top)
+const CONTOUR = { 1: 'M5 7H35', 2: 'M5 21L35 6', 3: 'M5 11C13 27 23 27 35 7', 4: 'M5 6L35 23' };
+const contour = (t, w = 40) => `<svg width="${w}" height="${w * 0.75}" viewBox="0 0 40 30" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="${CONTOUR[t]}"/></svg>`;
+const contours = (p, w = 36) => [...p].map((t) => contour(t, w)).join('');
 
 /* ---------- state ---------- */
-const blank = () => ({ v: 2, t: 0, lang: null, lesson: 0, days: {}, items: {}, session: null });
+const blank = () => ({ v: 3, t: 0, lang: null, lesson: 0, days: {}, items: {}, session: null });
 let P = blank();
 let me = null;
 let screen = 'home';
 let ticker = null;
+let S = null;
 
-/* ---------- server ---------- */
+/* ---------- server sync ---------- */
 async function api(method, path, body, keepalive = false) {
   const res = await fetch(path, {
     method, credentials: 'same-origin', keepalive,
@@ -42,22 +65,19 @@ async function api(method, path, body, keepalive = false) {
   if (!res.ok) { const e = new Error((data && data.error) || 'Something went wrong'); e.status = res.status; throw e; }
   return data;
 }
-
-const cacheKey = () => 'miftah:v2:' + (me ? me.username : '');
+const cacheKey = () => 'miftah:v3:' + (me ? me.username : '');
 function cacheGet() { try { return JSON.parse(localStorage.getItem(cacheKey())); } catch { return null; } }
-function cacheSet() { try { localStorage.setItem(cacheKey(), JSON.stringify(P)); } catch { /* storage off */ } }
+function cacheSet() { try { localStorage.setItem(cacheKey(), JSON.stringify(P)); } catch { /* off */ } }
 
-let syncTimer = null, dirty = false;
+let syncTimer = null, dirty = false, inflight = Promise.resolve();
 function save(delay = 4000) {
   P.t = Date.now(); cacheSet(); dirty = true;
   if (syncTimer && delay >= 4000) return;
   clearTimeout(syncTimer); syncTimer = setTimeout(flush, delay);
 }
-let inflight = Promise.resolve();
 function flush(keepalive = false) {
   clearTimeout(syncTimer); syncTimer = null;
-  // one request at a time, so an older snapshot can never land after a newer one
-  inflight = inflight.then(async () => {
+  inflight = inflight.then(async () => { // one request at a time: an old snapshot never lands after a new one
     if (!me || !dirty) return;
     dirty = false;
     try { await api('PUT', '/api/progress', { data: P }, keepalive); }
@@ -72,25 +92,28 @@ async function loadProgress() {
   let server = null;
   try { server = (await api('GET', '/api/progress')).data; } catch { /* offline */ }
   const local = cacheGet();
-  const ok = (d) => d && d.v === 2;
-  P = ok(server) && (!ok(local) || server.t >= local.t) ? server : ok(local) ? local : blank();
+  const ok = (d) => d && d.v === 3;
+  if (ok(server) && (!ok(local) || server.t >= local.t)) P = server;
+  else if (ok(local)) P = local;
+  else if (server && server.v === 2) P = { ...blank(), lang: server.lang, days: server.days || {} }; // new course: keep calendar
+  else P = blank();
   if (P.session && Date.now() >= P.session.endsAt) finishSession(false);
 }
 
 /* ---------- audio ---------- */
 const synth = 'speechSynthesis' in window ? speechSynthesis : null;
-const zhVoice = () => synth && synth.getVoices().find((v) => /^zh[-_](CN|Hans)/i.test(v.lang)) || synth && synth.getVoices().find((v) => /^zh/i.test(v.lang));
-if (synth) { synth.getVoices(); synth.onvoiceschanged = () => {}; }
-function say(text) {
+const zhVoices = () => (synth ? synth.getVoices().filter((v) => /^(zh|cmn)/i.test(v.lang) && !/HK|TW|yue/i.test(v.lang)) : []);
+const canHear = () => zhVoices().length > 0;
+if (synth) synth.getVoices();
+// Rotate voices when several exist (talker variability can help tone learning).
+function say(text, vary = false) {
   if (!synth) return;
   synth.cancel();
   const u = new SpeechSynthesisUtterance(text.replace(/[。？！，]/g, ' '));
-  u.lang = 'zh-CN'; u.rate = 0.8;
-  const v = zhVoice(); if (v) u.voice = v;
+  const vs = zhVoices(); const v = vary && vs.length > 1 ? pick(vs) : vs[0];
+  u.lang = 'zh-CN'; u.rate = 0.78; if (v) u.voice = v;
   synth.speak(u);
 }
-const canListen = () => !!zhVoice();
-
 let actx = null;
 function chime() {
   try {
@@ -104,26 +127,40 @@ function chime() {
   } catch { /* no audio */ }
 }
 
-/* ---------- tones ---------- */
+/* ---------- tones of a written syllable ---------- */
 const MARKS = { a: 'āáǎà', e: 'ēéěè', i: 'īíǐì', o: 'ōóǒò', u: 'ūúǔù', 'ü': 'ǖǘǚǜ' };
 const VOWELS = /[aeiouüāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]+/g;
 function toneVariants(py) {
-  if (/[\s?.!A-Z]/.test(py) || (py.match(VOWELS) || []).length !== 1) return null;
-  for (const [base, marks] of Object.entries(MARKS)) {
-    for (const m of marks) {
-      const i = py.indexOf(m);
-      if (i >= 0) return [...marks].map((k) => py.slice(0, i) + k + py.slice(i + 1)).concat(py.slice(0, i) + base + py.slice(i + 1));
-    }
+  if (/[\s?.!,A-Z]/.test(py) || (py.match(VOWELS) || []).length !== 1) return null;
+  for (const [, marks] of Object.entries(MARKS)) for (const m of marks) {
+    const i = py.indexOf(m);
+    if (i >= 0) return [...marks].map((k) => py.slice(0, i) + k + py.slice(i + 1));
   }
-  // neutral tone syllable (e.g. "ma"): mark a/e, else o in "ou", else the last vowel
-  let i = py.search(/[ae]/); if (i < 0) i = py.indexOf('ou'); if (i < 0) { const m = [...py.matchAll(/[iouü]/g)]; i = m.length ? m[m.length - 1].index : -1; }
-  if (i < 0) return null;
-  return [...MARKS[py[i]]].map((k) => py.slice(0, i) + k + py.slice(i + 1)).concat(py);
+  return null; // neutral-tone syllables are skipped
+}
+
+/* ---------- spaced repetition ---------- */
+function learn(id) {
+  if (P.items[id]) return;
+  P.items[id] = { b: 0, d: dayNum(), up: 0, c: 0, w: 0 };
+  const d = P.days[P.session.date]; if (d) d.n = (d.n || 0) + 1;
+  save();
+}
+function grade(id, ok) {
+  const st = P.items[id]; if (!st) return;
+  const today = dayNum();
+  if (ok) {
+    st.c++;
+    if (st.up !== today) { st.b = Math.min(st.b + 1, INTERVALS.length - 1); st.up = today; } // at most one step per day
+    st.d = today + INTERVALS[st.b];
+  } else {
+    st.w++; st.b = st.b > 2 ? 1 : 0; st.d = today; st.up = today;
+  }
+  if (S) S.seen[id] = (S.seen[id] || 0) + 1;
+  save();
 }
 
 /* ---------- session engine ---------- */
-let S = null; // runtime state for the open lesson
-
 function startSession() {
   const today = dateKey();
   if (P.days[today]) return;
@@ -136,8 +173,18 @@ function startSession() {
 
 function openLesson() {
   const lesson = P.session.lesson >= 0 ? COURSE[P.session.lesson] : null;
-  const newIds = lesson ? lesson.items.map((i) => i.id) : [];
-  S = { newIds, intro: newIds.filter((id) => !P.items[id]), check: null, hits: {}, last: null, card: null };
+  const items = lesson ? lesson.items : [];
+  const today = dayNum();
+  const newIds = items.map((i) => i.id);
+  S = {
+    newIds,
+    intro: items.filter((i) => i.kind !== 'sentence' && !P.items[i.id]).map((i) => i.id),
+    sentence: (items.find((i) => i.kind === 'sentence') || {}).id || null,
+    sentenceDone: false,
+    review: shuffle(Object.keys(P.items).filter((id) => ITEMS[id] && !newIds.includes(id) && P.items[id].d <= today)),
+    retest: [], seen: {}, last: null, card: null, practiced: 0,
+  };
+  if (S.sentence && P.items[S.sentence]) S.sentenceDone = true;
   screen = 'lesson';
   render();
 }
@@ -152,63 +199,78 @@ function finishSession(show = true) {
   if (show) { chime(); screen = 'end'; render(); }
 }
 
-function learnedWords() { return Object.keys(P.items).filter((id) => ITEMS[id] && !ITEMS[id].words); }
+const elapsed = () => SESSION_MS - (P.session.endsAt - Date.now());
 
 function nextCard() {
-  if (S.check) { const id = S.check; S.check = null; return drill(id, true); }
-  if (S.intro.length) return { type: 'intro', id: S.intro.shift() };
+  // 1. re-tests of just-introduced items
+  S.retest.forEach((r) => r.in--);
+  const due = S.retest.findIndex((r) => r.in <= 0);
+  if (due >= 0) { const r = S.retest.splice(due, 1)[0]; return drill(r.id, r.stage); }
+  // 2. warm-up review of items due today
+  if (elapsed() < REVIEW_MS && S.review.length) return drill(S.review.shift(), 'review');
+  // 3. new items
+  if (S.intro.length) {
+    const id = S.intro.shift();
+    S.retest.push({ id, in: 2, stage: 'check1' }, { id, in: 5, stage: 'check2' });
+    return { type: 'intro', id };
+  }
+  // 4. sentence of the day
+  if (S.sentence && !S.sentenceDone && (elapsed() >= SENTENCE_AT_MS || S.practiced >= 14)) {
+    S.sentenceDone = true;
+    S.retest.push({ id: S.sentence, in: 1, stage: 'build' });
+    return { type: 'intro', id: S.sentence };
+  }
+  // 5. mixed practice, weighted toward today's items, due items and weak items
+  S.practiced++;
   const today = dayNum();
   const pool = Object.keys(P.items).filter((id) => ITEMS[id] && id !== S.last);
   if (!pool.length) return null;
   const weight = (id) => {
     const st = P.items[id]; let w = 1;
-    if (S.newIds.includes(id) && (S.hits[id] || 0) < 3) w += 8;
+    if (S.newIds.includes(id)) w += Math.max(0, 8 - 2 * (S.seen[id] || 0));
     if (st.d <= today) w += 4;
+    if (ITEMS[id].kind === 'tone' || ITEMS[id].kind === 'pair') w *= P.lesson > 4 && !S.newIds.includes(id) ? 0.4 : 1;
     return w + Math.max(0, 4 - st.b) + Math.min(st.w, 4);
   };
   const ws = pool.map(weight); let r = Math.random() * ws.reduce((a, b) => a + b, 0);
-  const id = pool[ws.findIndex((w) => (r -= w) < 0)] || pool[0];
-  return drill(id, false);
+  return drill(pool[ws.findIndex((w) => (r -= w) < 0)] || pool[0], 'practice');
 }
 
-function drill(id, easy) {
+function drill(id, stage) {
   const it = ITEMS[id];
-  if (it.words) return { type: 'build', id };
-  const st = P.items[id];
-  const types = ['read'];
-  if (canListen()) types.push('listen');
-  if (!easy && st.b >= 1) types.push('recall', 'recall');
-  if (!easy && toneVariants(it.py)) types.push('tone');
+  if (it.kind === 'tone') return { type: 'tone', id, stim: pick(TONES[it.tone]), answer: it.tone };
+  if (it.kind === 'pair') { const s = pick(PAIRS); return { type: 'pair', id, stim: s, options: pairOptions(s[2]) }; }
+  if (it.kind === 'sentence') return { type: 'build', id };
+  const b = P.items[id] ? P.items[id].b : 0;
+  const hear = canHear();
+  let types;
+  if (stage === 'check1') types = hear ? ['listen'] : ['read'];
+  else if (stage === 'check2') types = ['recall'];
+  else if (stage === 'review') types = b >= 2 ? ['say', 'say', 'recall'] : ['recall', hear ? 'listen' : 'read'];
+  else if (b === 0) types = [hear ? 'listen' : 'read', 'read'];
+  else if (b === 1) types = ['recall', hear ? 'listen' : 'read', 'tone'];
+  else types = ['say', 'recall', 'read', hear ? 'listen' : 'read', 'tone'];
+  if (!toneVariants(it.py) || !hear) types = types.filter((t) => t !== 'tone');
+  if (!types.length) types = ['recall'];
   const type = pick(types);
-  return { type, id, options: options(it, type) };
+  return { type, id, bare: b >= 2, options: type === 'say' ? null : options(it, type) };
+}
+
+function pairOptions(p) {
+  const all = [...new Set(PAIRS.map((x) => x[2]))].filter((x) => x !== p);
+  return shuffle([p, ...shuffle(all).slice(0, 3)]).sort();
 }
 
 function options(it, type) {
   if (type === 'tone') {
     const v = toneVariants(it.py);
-    return shuffle([it.py, ...shuffle(v.filter((x) => x !== it.py)).slice(0, 3)]).map((t) => ({ t, ok: t === it.py }));
+    return v.map((t) => ({ t, ok: t === it.py }));
   }
-  const field = type === 'read' ? 'en' : 'hz';
-  const learned = learnedWords().map((id) => ITEMS[id]);
-  const near = COURSE.slice(0, Math.max(1, (P.session ? P.session.lesson : P.lesson) + 1)).flatMap((l) => l.items).filter((x) => !x.words);
-  const pool = [...new Map([...learned, ...near].map((x) => [x[field], x])).values()].filter((x) => x[field] !== it[field] && x.py !== it.py);
-  const wrong = shuffle(pool).slice(0, 3);
-  return shuffle([it, ...wrong]).map((x) => ({ t: x[field], ok: x === it }));
-}
-
-function introduce(id) {
-  if (!P.items[id]) {
-    P.items[id] = { b: 0, d: dayNum(), c: 0, w: 0 };
-    const d = P.days[P.session.date]; if (d) d.n = (d.n || 0) + 1;
-    save();
-  }
-}
-
-function grade(id, ok) {
-  const st = P.items[id]; if (!st) return;
-  if (ok) { st.c++; st.b = Math.min(st.b + 1, INTERVALS.length - 1); st.d = dayNum() + INTERVALS[st.b]; S.hits[id] = (S.hits[id] || 0) + 1; }
-  else { st.w++; st.b = 0; st.d = dayNum(); }
-  save();
+  const field = type === 'recall' ? 'hz' : 'en';
+  const words = Object.keys(P.items).map((id) => ITEMS[id]).filter((x) => x && x.kind === 'word');
+  const near = COURSE.slice(0, Math.max(3, (P.session ? P.session.lesson : P.lesson) + 1)).flatMap((l) => l.items).filter((x) => x.kind === 'word');
+  const pool = [...new Map([...words, ...near].map((x) => [x[field], x])).values()].filter((x) => x[field] !== it[field] && x.en !== it.en);
+  return shuffle([it, ...shuffle(pool).slice(0, 3)]).map((x) => ({ t: x[field], py: x.py, ok: x === it }));
 }
 
 /* ---------- views ---------- */
@@ -219,7 +281,7 @@ function bindHeader() {
   $('#out')?.addEventListener('click', async () => {
     await flush();
     try { await api('POST', '/api/logout'); } catch { /* ignore */ }
-    me = null; P = blank(); screen = 'home'; render();
+    me = null; P = blank(); S = null; screen = 'home'; render();
   });
 }
 
@@ -257,33 +319,41 @@ function chooseView() {
   $('#zh').addEventListener('click', () => { P.lang = 'zh'; save(0); render(); });
 }
 
-function weekDots() {
-  const out = [];
-  for (let n = 6; n >= 0; n--) {
-    const d = new Date(); d.setDate(d.getDate() - n); const k = dateKey(d);
-    out.push(`<i class="${P.days[k] && P.days[k].done ? 'on' : ''} ${n === 0 ? 'today' : ''}"></i>`);
+/* Calendar: done = filled, missed = ring, today pops in when just finished */
+function calendar(pop = false) {
+  const now = new Date(); const y = now.getFullYear(), m = now.getMonth();
+  const today = dateKey(now);
+  const keys = Object.keys(P.days).sort(); const start = keys[0] || today;
+  const lead = (new Date(y, m, 1).getDay() + 6) % 7;
+  const n = new Date(y, m + 1, 0).getDate();
+  const month = now.toLocaleString(undefined, { month: 'long' });
+  const cells = [];
+  for (let i = 0; i < lead; i++) cells.push('<i></i>');
+  for (let d = 1; d <= n; d++) {
+    const k = `${y}-${pad(m + 1)}-${pad(d)}`;
+    const done = P.days[k] && P.days[k].done;
+    let cls = 'future';
+    if (done) cls = 'done' + (pop && k === today ? ' pop' : '');
+    else if (k < today && k >= start) cls = 'miss';
+    else if (k === today) cls = 'today';
+    cells.push(`<i class="${cls}"><span>${d}</span></i>`);
   }
-  return `<div class="week" aria-hidden="true">${out.join('')}</div>`;
+  const wd = ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((x) => `<b>${x}</b>`).join('');
+  return `<div class="cal"><div class="cal-m">${esc(month)}</div><div class="cal-g">${wd}${cells.join('')}</div></div>`;
 }
 
 function homeView() {
   const today = dateKey();
-  const dayNo = Object.values(P.days).filter((d) => d.done).length + (P.days[today] && P.days[today].done ? 0 : 1);
+  const dayNo = Object.values(P.days).filter((d) => d.done).length + 1;
   const active = P.session && Date.now() < P.session.endsAt;
   const done = P.days[today] && P.days[today].done;
   let body;
-  if (active) {
-    body = `<div class="day">Day ${dayNo}</div><div class="home-han" lang="zh-CN">学</div>
-      <button class="btn" id="go">Continue · <span id="rem">${mmss(P.session.endsAt - Date.now())}</span></button>`;
-  } else if (done) {
-    body = `<div class="done-mark">${ICON.check}</div><div class="next-in" id="next"></div>`;
-  } else {
-    body = `<div class="day">Day ${dayNo}</div><div class="home-han" lang="zh-CN">学</div><button class="btn" id="go">Start</button>`;
-  }
-  app.innerHTML = `${header()}<main class="stage home">${body}${weekDots()}</main>`;
+  if (done) body = `${calendar()}<div class="next-in" id="next"></div>`;
+  else if (active) body = `<div class="day">Day ${dayNo}</div><div class="home-han" lang="zh-CN">学</div><button class="btn" id="go">Continue · <span id="rem">${mmss(P.session.endsAt - Date.now())}</span></button>`;
+  else body = `<div class="day">Day ${dayNo}</div><div class="home-han" lang="zh-CN">学</div><button class="btn" id="go">Start</button>`;
+  app.innerHTML = `${header()}<main class="stage home">${body}</main>`;
   bindHeader();
   $('#go')?.addEventListener('click', () => (active ? openLesson() : startSession()));
-  clearInterval(ticker);
   const tick = () => {
     if (active) {
       const left = P.session.endsAt - Date.now();
@@ -292,11 +362,17 @@ function homeView() {
     } else if (done) {
       const mid = new Date(); mid.setHours(24, 0, 0, 0);
       const s = Math.max(0, Math.floor((mid - Date.now()) / 1000));
-      const n = $('#next'); if (n) n.textContent = `${pad(Math.floor(s / 3600))}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`;
+      const el = $('#next'); if (el) el.textContent = `${pad(Math.floor(s / 3600))}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`;
       if (s === 0) render();
     }
   };
   tick(); ticker = setInterval(tick, 1000);
+}
+
+function endView() {
+  app.innerHTML = `${header()}<main class="stage end">${calendar(true)}<button class="btn" id="ok">OK</button></main>`;
+  bindHeader();
+  $('#ok').addEventListener('click', () => { screen = 'home'; render(); });
 }
 
 function lessonView() {
@@ -306,7 +382,6 @@ function lessonView() {
       <div class="track"><b id="bar"></b></div></div>
     <main class="stage" id="card"></main>`;
   $('#x').addEventListener('click', () => { synth?.cancel(); screen = 'home'; render(); });
-  clearInterval(ticker);
   const tick = () => {
     const left = P.session ? P.session.endsAt - Date.now() : 0;
     $('#clock').textContent = mmss(left);
@@ -318,6 +393,7 @@ function lessonView() {
   showCard();
 }
 
+/* ---------- cards ---------- */
 function showCard() {
   const box = $('#card'); if (!box || !S) return;
   S.key = null;
@@ -326,37 +402,75 @@ function showCard() {
   S.last = c.id;
   const it = ITEMS[c.id];
   const next = (ms = 0) => setTimeout(() => { if (screen === 'lesson' && S && S.card === c) showCard(); }, ms);
+  const view = { intro: introCard, tone: toneCard, pair: pairCard, build: buildCard, say: sayCard }[c.type] || choiceCard;
+  view(box, c, it, next);
+}
 
-  if (c.type === 'intro') {
-    introduce(c.id);
-    const sentence = !!it.words;
-    box.innerHTML = `<div class="card">
-        <div class="${sentence ? 'mid' : 'big'}" lang="zh-CN">${esc(it.hz)}</div>
-        <div class="py">${esc(it.py)}</div><div class="en">${esc(it.en)}</div>
+function wrongThen(next, html) {
+  $('#after').innerHTML = `${html || ''}<button class="btn" id="n">Next</button>`;
+  $('#n').addEventListener('click', () => next()); $('#n').focus({ preventScroll: true });
+  S.key = (e) => { if (e.key === 'Enter') next(); };
+}
+
+function introCard(box, c, it, next) {
+  learn(c.id);
+  if (it.kind === 'tone') {
+    const ex = TONES[it.tone].slice(0, 3);
+    box.innerHTML = `<div class="card"><div class="glyph">${contour(it.tone, 120)}</div>
+        <div class="py big-py">${ex.map((x) => esc(x[1])).join(' &nbsp; ')}</div>
         <button class="speak" id="s" aria-label="Play">${ICON.speak}</button>
         <div class="gap"></div><button class="btn" id="n">Next</button></div>`;
-    $('#s').addEventListener('click', () => say(it.hz));
-    $('#n').addEventListener('click', () => { S.check = c.id; next(); });
-    $('#n').focus({ preventScroll: true });
-    setTimeout(() => say(it.hz), 200);
+    let k = 0; const play = () => { say(ex[k % ex.length][0], true); k++; };
+    $('#s').addEventListener('click', play); setTimeout(play, 250); setTimeout(play, 1500);
+    $('#n').addEventListener('click', () => next());
     return;
   }
+  if (it.kind === 'pair') {
+    box.innerHTML = `<div class="card"><div class="glyph">${contours(it.pattern, 84)}</div>
+        <div class="mid" lang="zh-CN">${esc(it.hz)}</div><div class="py">${esc(it.py)}</div><div class="en">${esc(it.en)}</div>
+        <button class="speak" id="s" aria-label="Play">${ICON.speak}</button>
+        <div class="gap"></div><button class="btn" id="n">Next</button></div>`;
+    $('#s').addEventListener('click', () => say(it.hz, true)); setTimeout(() => say(it.hz), 250);
+    $('#n').addEventListener('click', () => next());
+    return;
+  }
+  // word or sentence: 1) hear + see   2) say it aloud
+  const sentence = it.kind === 'sentence';
+  box.innerHTML = `<div class="card">
+      <div class="${sentence ? 'mid' : 'big'}" lang="zh-CN">${esc(it.hz)}</div>
+      ${it.hint ? `<div class="hint" lang="zh-CN">${esc(it.hint)}</div>` : ''}
+      <div class="py">${esc(it.py)}</div><div class="en">${esc(it.en)}</div>
+      <button class="speak" id="s" aria-label="Play">${ICON.speak}</button>
+      <div class="gap"></div><button class="btn" id="n">Next</button></div>`;
+  $('#s').addEventListener('click', () => say(it.hz, true));
+  setTimeout(() => say(it.hz), 250);
+  $('#n').addEventListener('click', () => {
+    box.innerHTML = `<div class="card">
+        <div class="mouth">${ICON.mouth}</div>
+        <div class="${sentence ? 'mid' : 'big'} soft" lang="zh-CN">${esc(it.hz)}</div><div class="py">${esc(it.py)}</div>
+        <button class="speak" id="s" aria-label="Play">${ICON.speak}</button>
+        <div class="gap"></div><button class="btn" id="n">Said it</button></div>`;
+    $('#s').addEventListener('click', () => say(it.hz, true));
+    setTimeout(() => say(it.hz, true), 200);
+    $('#n').addEventListener('click', () => next());
+    $('#n').focus({ preventScroll: true });
+  });
+  $('#n').focus({ preventScroll: true });
+}
 
-  if (c.type === 'build') return buildCard(box, c, it, next);
-
-  // multiple choice
+function choiceCard(box, c, it, next) {
   let prompt;
-  if (c.type === 'read') prompt = `<div class="big" lang="zh-CN">${esc(it.hz)}</div>`;
+  if (c.type === 'read') prompt = `<div class="big" lang="zh-CN">${esc(it.hz)}</div>${c.bare ? '' : `<div class="py">${esc(it.py)}</div>`}`;
   else if (c.type === 'recall') prompt = `<div class="prompt-en">${esc(it.en)}</div>`;
   else if (c.type === 'listen') prompt = `<button class="speak lg" id="s" aria-label="Play">${ICON.speakLg}</button>`;
   else prompt = `<div class="big" lang="zh-CN">${esc(it.hz)}</div><button class="speak" id="s" aria-label="Play">${ICON.speak}</button>`;
-  const cls = c.type === 'read' ? '' : c.type === 'tone' ? 'p' : 'h';
+  const kind = c.type === 'recall' ? 'h' : c.type === 'tone' ? 'p' : '';
   box.innerHTML = `<div class="card">${prompt}
-      <div class="opts">${c.options.map((o, i) => `<button class="opt ${cls}" data-i="${i}" ${cls === 'h' ? 'lang="zh-CN"' : ''}>${esc(o.t)}</button>`).join('')}</div>
+      <div class="opts ${c.type === 'tone' ? 'four' : ''}">${c.options.map((o, i) => `<button class="opt ${kind}" data-i="${i}">${
+        kind === 'h' ? `<span lang="zh-CN">${esc(o.t)}</span><small>${esc(o.py)}</small>` : esc(o.t)}</button>`).join('')}</div>
       <div class="after" id="after"></div></div>`;
-  $('#s')?.addEventListener('click', () => say(it.hz));
-  if (c.type === 'listen' || c.type === 'tone') setTimeout(() => say(it.hz), 200);
-
+  $('#s')?.addEventListener('click', () => say(it.hz, true));
+  if (c.type === 'listen' || c.type === 'tone') setTimeout(() => say(it.hz, c.type === 'listen'), 250);
   let locked = false;
   const answer = (i) => {
     if (locked) return; locked = true;
@@ -365,16 +479,76 @@ function showCard() {
     grade(c.id, ok);
     if (c.type !== 'listen' && c.type !== 'tone') say(it.hz);
     if (ok) return next(900);
-    $('#after').innerHTML = `<div class="en" style="text-align:center;margin-bottom:14px"><span class="han" lang="zh-CN">${esc(it.hz)}</span> · ${esc(it.py)} · ${esc(it.en)}</div><button class="btn" id="n">Next</button>`;
-    $('#n').addEventListener('click', () => next()); $('#n').focus({ preventScroll: true });
+    wrongThen(next, `<div class="reveal"><span class="han" lang="zh-CN">${esc(it.hz)}</span> ${esc(it.py)} · ${esc(it.en)}</div>`);
   };
   app.querySelectorAll('.opt').forEach((b) => b.addEventListener('click', () => answer(+b.dataset.i)));
   S.key = (e) => { const n = +e.key; if (n >= 1 && n <= c.options.length) answer(n - 1); };
 }
 
+// Free recall: think/say it, then reveal and self-grade (strongest retrieval form)
+function sayCard(box, c, it, next) {
+  box.innerHTML = `<div class="card"><div class="prompt-en">${esc(it.en)}</div><div class="mouth dim">${ICON.mouth}</div>
+      <div class="after" id="after"><button class="btn ghost" id="show">Show</button></div></div>`;
+  const show = () => {
+    say(it.hz);
+    $('#after').innerHTML = `<div class="big" lang="zh-CN">${esc(it.hz)}</div><div class="py">${esc(it.py)}</div>
+      <div class="self"><button class="selfb no" id="no" aria-label="Didn't know">${ICON.cross}</button><button class="selfb yes" id="yes" aria-label="Knew it">${ICON.check}</button></div>`;
+    const done = (ok) => { grade(c.id, ok); next(); };
+    $('#no').addEventListener('click', () => done(false)); $('#yes').addEventListener('click', () => done(true));
+    S.key = (e) => { if (e.key === 'ArrowLeft' || e.key === '1') done(false); if (e.key === 'ArrowRight' || e.key === '2') done(true); };
+  };
+  $('#show').addEventListener('click', show);
+  S.key = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); show(); } };
+}
+
+function toneCard(box, c, it, next) {
+  const [hz, py] = c.stim; const hear = canHear();
+  box.innerHTML = `<div class="card">
+      ${hear ? `<button class="speak lg" id="s" aria-label="Play">${ICON.speakLg}</button>` : `<div class="mid">${esc(py)}</div>`}
+      <div class="opts four tones">${[1, 2, 3, 4].map((t) => `<button class="opt" data-t="${t}" aria-label="Tone ${t}">${contour(t, 44)}</button>`).join('')}</div>
+      <div class="after" id="after"></div></div>`;
+  if (hear) { $('#s').addEventListener('click', () => say(hz, true)); setTimeout(() => say(hz, true), 250); }
+  let locked = false;
+  const answer = (t) => {
+    if (locked) return; locked = true;
+    const ok = t === c.answer;
+    app.querySelectorAll('.opt').forEach((b) => { b.disabled = true; const bt = +b.dataset.t; if (bt === c.answer) b.classList.add('right'); else if (bt === t) b.classList.add('wrong'); });
+    grade(c.id, ok);
+    $('#after').innerHTML = `<div class="reveal py">${esc(py)}</div>`;
+    if (ok) return next(1000);
+    say(hz); wrongThen(next, `<div class="reveal py">${esc(py)}</div>`);
+  };
+  app.querySelectorAll('.opt').forEach((b) => b.addEventListener('click', () => answer(+b.dataset.t)));
+  S.key = (e) => { const n = +e.key; if (n >= 1 && n <= 4) answer(n); };
+}
+
+function pairCard(box, c, it, next) {
+  const [hz, py, pat] = c.stim; const hear = canHear();
+  box.innerHTML = `<div class="card">
+      ${hear ? `<button class="speak lg" id="s" aria-label="Play">${ICON.speakLg}</button>` : `<div class="mid">${esc(py)}</div>`}
+      <div class="opts two">${c.options.map((p, i) => `<button class="opt pairopt" data-i="${i}">${contours(p, 34)}</button>`).join('')}</div>
+      <div class="after" id="after"></div></div>`;
+  if (hear) { $('#s').addEventListener('click', () => say(hz, true)); setTimeout(() => say(hz, true), 250); }
+  let locked = false;
+  const answer = (i) => {
+    if (locked) return; locked = true;
+    const ok = c.options[i] === pat;
+    app.querySelectorAll('.opt').forEach((b, k) => { b.disabled = true; if (c.options[k] === pat) b.classList.add('right'); else if (k === i) b.classList.add('wrong'); });
+    grade(c.id, ok);
+    const rev = `<div class="reveal"><span class="han" lang="zh-CN">${esc(hz)}</span> ${esc(py)}</div>`;
+    $('#after').innerHTML = rev;
+    if (ok) return next(1100);
+    say(hz); wrongThen(next, rev);
+  };
+  app.querySelectorAll('.opt').forEach((b) => b.addEventListener('click', () => answer(+b.dataset.i)));
+  S.key = (e) => { const n = +e.key; if (n >= 1 && n <= 4) answer(n - 1); };
+}
+
 function buildCard(box, c, it, next) {
-  const extras = shuffle(learnedWords().map((id) => ITEMS[id]).filter((x) => !it.hz.includes(x.hz))).slice(0, 2);
+  const words = Object.keys(P.items).map((id) => ITEMS[id]).filter((x) => x && x.kind === 'word');
+  const extras = shuffle(words.filter((x) => !it.hz.includes(x.hz))).slice(0, 2);
   const chips = shuffle([...it.words.map((w) => ({ hz: w, py: ITEMS[w] ? ITEMS[w].py : '' })), ...extras.map((x) => ({ hz: x.hz, py: x.py }))]);
+  const target = it.words.join('');
   const placed = [];
   box.innerHTML = `<div class="card">
       <div class="prompt-en">${esc(it.en)}</div>
@@ -382,43 +556,31 @@ function buildCard(box, c, it, next) {
       <div class="slots" id="slots"></div>
       <div class="pool" id="pool">${chips.map((w, i) => `<button class="chip" data-i="${i}"><span class="h" lang="zh-CN">${esc(w.hz)}</span><span class="p">${esc(w.py)}</span></button>`).join('')}</div>
       <div class="after" id="after"></div></div>`;
-  $('#s').addEventListener('click', () => say(it.hz));
-  const slots = $('#slots');
-  let locked = false;
+  $('#s').addEventListener('click', () => say(it.hz, true));
+  setTimeout(() => say(it.hz), 250);
+  const slots = $('#slots'); let locked = false;
+  const text = () => placed.map((i) => chips[i].hz).join('');
   const draw = () => {
     slots.innerHTML = placed.map((i, k) => `<button class="chip" data-k="${k}"><span class="h" lang="zh-CN">${esc(chips[i].hz)}</span><span class="p">${esc(chips[i].py)}</span></button>`).join('');
     app.querySelectorAll('#pool .chip').forEach((b) => b.classList.toggle('used', placed.includes(+b.dataset.i)));
     slots.querySelectorAll('.chip').forEach((b) => b.addEventListener('click', () => { if (!locked) { placed.splice(+b.dataset.k, 1); draw(); } }));
-    if (placed.map((i) => chips[i].hz).join('').length >= it.words.join('').length) check();
+    if (text().length >= target.length) check();
   };
   const check = () => {
     locked = true;
-    const ok = placed.map((i) => chips[i].hz).join('') === it.words.join('');
+    const ok = text() === target;
     slots.classList.add(ok ? 'right' : 'wrong');
     grade(c.id, ok); say(it.hz);
-    if (ok) return next(1400);
-    $('#after').innerHTML = `<div class="answer"><div class="mid" lang="zh-CN">${esc(it.hz)}</div><div class="en">${esc(it.py)}</div></div><div class="gap" style="height:18px"></div><button class="btn" id="n">Next</button>`;
-    $('#n').addEventListener('click', () => next()); $('#n').focus({ preventScroll: true });
+    if (ok) return next(1500);
+    wrongThen(next, `<div class="answer"><div class="mid" lang="zh-CN">${esc(it.hz)}</div><div class="en">${esc(it.py)}</div></div><div class="gap" style="height:16px"></div>`);
   };
   app.querySelectorAll('#pool .chip').forEach((b) => b.addEventListener('click', () => {
     const i = +b.dataset.i; if (locked || placed.includes(i)) return; placed.push(i); draw();
   }));
 }
 
-function endView() {
-  const learned = Object.keys(P.items).length;
-  app.innerHTML = `${header()}<main class="stage end">
-      <div class="done-mark">${ICON.check}</div>
-      <div class="big-num">${learned}</div>
-      <div class="han en" lang="zh-CN" style="font-size:20px">字</div>
-      ${weekDots()}
-      <button class="btn" id="ok">OK</button></main>`;
-  bindHeader();
-  $('#ok').addEventListener('click', () => { screen = 'home'; render(); });
-}
-
 document.addEventListener('keydown', (e) => {
-  if (screen === 'lesson' && S && S.key && !e.metaKey && !e.ctrlKey) S.key(e);
+  if (screen === 'lesson' && S && S.key && !e.metaKey && !e.ctrlKey && !e.altKey) S.key(e);
 });
 
 function render() {

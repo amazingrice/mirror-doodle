@@ -7,7 +7,16 @@ A small, fast website for learning Mandarin Chinese, built for Cloudflare (Pages
 2. Pick a language: العربية (coming soon) or 中文.
 3. One lesson per day. Press **Start** and a 15-minute session begins; the clock is always visible. When it ends, the day is done and the next lesson unlocks tomorrow (enforced per account, across devices).
 
-**Curriculum** (`public/content.js`, 22 days, 128 items): tones first (mā má mǎ mà ma), then high-frequency words in small sets of five, each day closing with a sentence built only from known words. Inside a session: new words are introduced one at a time (hanzi, pinyin, meaning, audio) and checked immediately, then the rest of the 15 minutes is mixed practice — read, recall, listen, tone and sentence-building — chosen by spaced repetition (Leitner boxes, intervals 1/2/4/7/15/30 days) so weak and due items come back first. After day 22 every session is review.
+**Curriculum** (`public/content.js`): Day 1 trains hearing the four tones (many syllables, voices rotated), Day 2 tone pairs, then 20 days of six high-frequency spoken words chosen so real sentences are possible from day 3, each day closing with a sentence made only of known words (120 words, 20 sentences). Characters come with a short component story (好 = 女 woman · 子 child).
+
+**The 15 minutes** (`public/app.js`):
+- 0–3 min: retrieval of words due today (testing beats re-reading; spaced).
+- New items one at a time: hear → see pinyin, meaning, character → say it aloud; each re-tested 2 and 5 cards later.
+- Mixed practice: recognition first (listen → meaning), then recall (meaning → character), then free recall (say it, reveal, self-check ✓/✗) as an item gets stronger. Tone questions throughout.
+- ~11 min: the day's sentence: hear, say, build from tiles. Practice until the clock ends.
+- Spaced repetition: boxes 1/3/7/14/30/60 days, at most one step up per day, misses drop back.
+
+After the session a month calendar shows done days (filled), missed days (ring) and today (pops in).
 
 **Design rules**: one action per screen, no explanatory copy, no emoji/gradients/card grids/animation flourishes, one accent colour (seal red) used only for the clock bar and wrong answers, serif Chinese type, light and dark mode.
 
