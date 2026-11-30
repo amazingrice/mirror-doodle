@@ -229,7 +229,7 @@ function nextCard() {
     const st = P.items[id]; let w = 1;
     if (S.newIds.includes(id)) w += Math.max(0, 8 - 2 * (S.seen[id] || 0));
     if (st.d <= today) w += 4;
-    if (ITEMS[id].kind === 'tone' || ITEMS[id].kind === 'pair') w *= P.lesson > 4 && !S.newIds.includes(id) ? 0.4 : 1;
+    if ((ITEMS[id].kind === 'tone' || ITEMS[id].kind === 'pair') && !S.newIds.includes(id)) w *= 0.25; // on word days, tones are light upkeep
     return w + Math.max(0, 4 - st.b) + Math.min(st.w, 4);
   };
   const ws = pool.map(weight); let r = Math.random() * ws.reduce((a, b) => a + b, 0);
