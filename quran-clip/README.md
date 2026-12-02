@@ -1,7 +1,7 @@
 # Quran Clip Maker
 
 Make short recitation videos in the style of TikTok Quran clips: a night-blue color grade, the surah name at
-the top, and each verse shown in Uthmani script on a blue banner with an ornate verse number, timed to the
+the top, and each verse shown in Madinah mushaf (Uthmani Hafs) script on a blue banner with an ornate verse number, timed to the
 recitation.
 
 Everything runs in the browser. Nothing is uploaded anywhere.
@@ -39,7 +39,11 @@ Chrome, Edge and Safari save **MP4** (H.264). Firefox saves **WebM**.
   from [tanzil.net](https://tanzil.net). Both come from the
   [quran-json](https://github.com/risan/quran-json) package (CC BY-SA 4.0); `quran-data.js` is a compact
   re-packaging of `quran_en.json` from version 3.1.2.
-- Font: [Amiri Quran](https://github.com/aliftype/amiri) (SIL Open Font License 1.1), embedded in `index.html`.
+- Arabic font: KFGQPC Uthmanic Script Hafs by the King Fahd Glorious Quran Printing Complex, the font of the
+  Madinah mushaf, embedded unmodified in `index.html`. The Complex allows it to be used, copied and distributed
+  free of charge, but not sold or modified. The quran-json text uses this font's own code points for the open
+  tanween, so the two must stay paired.
+- Latin font: [Amiri](https://github.com/aliftype/amiri) (SIL Open Font License 1.1), from Google Fonts.
 
 Use footage and recitations you have the right to post. Re-uploading another creator's clip can get your video
 taken down.
