@@ -69,7 +69,8 @@ The renderer also brings the recitation to -16 LUFS with a single fixed gain, so
 | `assets/fonts.js`, `assets/flags.js` | embedded fonts and flags (generated) |
 | `projects/kabul.json` | the reference reel rebuilt as a project (timings measured from the original) |
 | `projects/dhaka.json` | a finished reel: Shamsul Haque, Al-Hashr 22–24 (auto-synced, brand-free ending, city photo included) |
-| `projects/cairo.json` | a finished reel: Sheikh Ahmed Gaafar leading ʿIshāʾ at Al-Azhar Mosque, Al-Ghashiyah 1–16 with the basmala (auto-synced, brand-free ending). The video isn't included. For the city chip, cut a still of the prayer hall from it: `ffmpeg -ss 3 -i azhar.mp4 -frames:v 1 -vf crop=440:271:250:0 chip.jpg`, then render with `--city chip.jpg` |
+| `projects/cairo.json` | a finished reel: Sheikh Ahmed Gaafar leading ʿIshāʾ at Al-Azhar Mosque, Al-Ghashiyah 1–16 with the basmala (auto-synced, brand-free ending, city illustration included; the video isn't) |
+| `assets/cities/cairo.svg` | the abstract Cairo illustration used for the city chip (original artwork). To use it, render it to PNG/JPG at 640×394 and pick it with **Photo…** |
 | `tools/align.py` | auto-sync: word timings from the audio |
 | `tools/build-assets.mjs` | rebuilds `assets/` and `projects/sample.js` from `node_modules` |
 | `tools/render.mjs`, `tools/render.html` | the offline renderer |
