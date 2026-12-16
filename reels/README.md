@@ -8,7 +8,7 @@ Each reel is 1080×1920 and has:
 - the reciter's name and riwāyah under the video
 - the Uthmani Arabic, highlighted **word by word in time with the recitation**, with the English line below it
 - the verse reference and your brand
-- an ending: an optional "Find Qari … on {brand}" phone screen and an end card with a verse (one word in gold), a button and the platforms
+- an ending: an optional "Find Qari … on {brand}" phone screen and an end card with a verse (one word in gold), a button and the platforms. Leave the brand name empty and the reel ends on the verse alone, with no app promo.
 
 The layout, sizes, colours and animation timings were measured frame by frame from the reference reel (Kabul, Al-Kahf 79–81). The Arabic is set in the same typeface, KFGQPC Uthmanic Script Hafs.
 
@@ -27,6 +27,18 @@ Open `index.html` in Chrome, Edge or Safari. Double-clicking the file works, and
 9. **Export video**: records the reel in real time. Chrome and Edge save H.264 MP4; Safari saves MP4.
 
 Reels are kept in your browser (the list at the top). **+ New city** starts the next city's reel and keeps your brand and ending settings. **Save .json** and **Open…** move a reel between devices. Videos are never stored, so re-attach the video after reopening.
+
+## Auto-sync instead of tapping (command line)
+
+`tools/align.py` times every word from the audio with an Arabic speech model (wav2vec2, CTC forced alignment), so you can skip tap-sync. Build the lines and set the video's start and end in the studio, **Save .json**, then:
+
+```bash
+pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+pip install transformers soundfile numpy
+python tools/align.py my-reel.json --video recitation.mp4 --write
+```
+
+It prints each word's time and confidence, and marks any word below 0.3 with `<- check`. Long held vowels (madd) and ghunnah are handled. Reopen the .json in the studio to fine-tune, or render it straight away. The model downloads about 1.2 GB on first run; if Hugging Face downloads fail on a locked-down network, set `HF_HUB_DISABLE_XET=1`.
 
 ## Studio-quality render (command line)
 
@@ -54,6 +66,8 @@ node tools/render.mjs my-reel.json --video recitation.mp4 --out out/my-reel.mp4
 | `assets/quran/` | Uthmani text (KFGQPC Hafs encoding) and Saheeh International English, one file per surah |
 | `assets/fonts.js`, `assets/flags.js` | embedded fonts and flags (generated) |
 | `projects/kabul.json` | the reference reel rebuilt as a project (timings measured from the original) |
+| `projects/dhaka.json` | a finished reel: Shamsul Haque, Al-Hashr 22–24 (auto-synced, brand-free ending, city photo included) |
+| `tools/align.py` | auto-sync: word timings from the audio |
 | `tools/build-assets.mjs` | rebuilds `assets/` and `projects/sample.js` from `node_modules` |
 | `tools/render.mjs`, `tools/render.html` | the offline renderer |
 
@@ -63,8 +77,9 @@ After adding a city from a new country to `assets/presets.js`, run `node tools/b
 
 - The Arabic text follows Ḥafṣ ʿan ʿĀṣim. For other riwāyāt the riwāyah label and caption change, but check the text: where a word differs, save the .json, set that line's `text` to the correct words (for example `"text": "…"` in `segments[i]`) and open it again.
 - The title font is Bricolage Grotesque, the closest open font to the original's commercial display face. Inter is used for the small labels.
-- The default brand is "Your App", with your initial as the icon. Put in your own name, icon and colours.
+- The default brand is "Your App", with your initial as the icon. Put in your own name, icon and colours, or clear the name for a brand-free ending.
+- `credits` in the project file (one credit per line) is added to the caption, for example the original video's source and a photo licence.
 
 ## Credits
 
-Quran text: King Fahd Glorious Qur'an Printing Complex, via [quran-json](https://github.com/risan/quran-json) (CC BY-SA 4.0). English: Saheeh International. Fonts: KFGQPC Uthmanic Script Hafs, Bricolage Grotesque (OFL), Inter (OFL). Flags: [flag-icons](https://github.com/lipis/flag-icons) (MIT).
+Quran text: King Fahd Glorious Qur'an Printing Complex, via [quran-json](https://github.com/risan/quran-json) (CC BY-SA 4.0). English: Saheeh International. Fonts: KFGQPC Uthmanic Script Hafs, Bricolage Grotesque (OFL), Inter (OFL). Flags: [flag-icons](https://github.com/lipis/flag-icons) (MIT). Dhaka photo in `projects/dhaka.json`: "Dhaka skyline at golden hour 01" by Wasiul Bahar, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), via Wikimedia Commons. Alignment model: [jonatasgrosman/wav2vec2-large-xlsr-53-arabic](https://huggingface.co/jonatasgrosman/wav2vec2-large-xlsr-53-arabic) (Apache 2.0).

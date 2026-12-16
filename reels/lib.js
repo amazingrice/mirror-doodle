@@ -85,7 +85,7 @@
     const tagAr = (s) => String(s || '').trim().replace(/\s+/g, '_');
     const tags = ['#quran', '#' + tag(c.name), '#القرآن_الكريم', '#' + tagAr(cityAr), b.handle ? '#' + tag(b.handle) : '']
       .concat((p.extraTags || '').split(/\s+/).filter(Boolean).map((t) => (t.startsWith('#') ? t : '#' + t)))
-      .filter((t) => t.length > 1);
+      .filter((t, i, all) => t.length > 1 && all.indexOf(t) === i);
     return [
       `One good recitation from a different city: ${c.name || ''} ${flag}`.trim(),
       '',
@@ -109,6 +109,7 @@
       '',
       `Recitation: ${r.name || ''}${r.handle ? ' @' + r.handle.replace(/^@/, '') : ''}, Surah ${sur[2]} ${range}`,
       p.translationSource ? `Translation: ${p.translationSource}` : '',
+      ...String(p.credits || '').split('\n').filter((l) => l.trim()),
       `التلاوة: ${nameAr}، سورة ${sur[1]} ${rangeAr}`,
       '',
       tags.join(' '),

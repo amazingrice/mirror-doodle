@@ -22,7 +22,7 @@
     phone: { x: 282, y: 399, w: 516, h: 1086 },
     // end card
     iconY: 654, iconSize: 189, nameY: 842, nameSize: 100,
-    eArY: 985, eTrY: 1087, eTrLine: 50, btnY: 1230, btnW: 426, btnH: 90, btnSize: 43.2, platY: 1332, platSize: 29.6,
+    eArY: 985, eTrY: 1087, eTrLine: 50, plainArY: 860, plainTrY: 968, plainRefGap: 92, btnY: 1230, btnW: 426, btnH: 90, btnSize: 43.2, platY: 1332, platSize: 29.6,
   };
   const C = {
     ink: '#121214', gray: '#9c9ca3', marker: '#9b9ba3', meta: '#64748b', ref: '#8a8a8f',
@@ -168,7 +168,7 @@
     const lastWord = segs.length ? Math.max(...segs.map((s) => Math.max(s.start, ...s.times.filter((x) => x != null)))) : 0;
     const mainEnd = v.out != null && v.in != null ? Math.max(1, v.out - v.in) : lastWord + 2.5;
     const o = p.outro || {};
-    const phone = !!o.phone;
+    const phone = !!o.phone && !!(p.brand && p.brand.name); // the phone outro promotes the brand: no brand, no phone
     const endStart = mainEnd + (phone ? 2.8 : 0.3);
     const duration = endStart + (o.endHold != null ? +o.endHold : 2.5);
     return { p, segs, mainEnd, phone, endStart, duration, ayat };
@@ -398,9 +398,11 @@
   function drawEnd(ctx, P, t, media) {
     const E = P.endStart; if (t < E - 0.05) return;
     const p = P.p, b = p.brand || {}, gold = b.color || C.gold;
+    // no brand name: a plain verse card (no icon, button or store line)
+    const plain = !b.name, arY = plain ? L.plainArY : L.eArY, trY = plain ? L.plainTrY : L.eTrY;
     ctx.save(); ctx.textBaseline = 'middle';
     // icon
-    const ai = prog(t, E, E + 0.35);
+    const ai = plain ? 0 : prog(t, E, E + 0.35);
     if (ai > 0) {
       const s = L.iconSize * (0.86 + 0.14 * ai), x = W / 2 - s / 2, y = L.iconY - s / 2, r = s * 0.235;
       ctx.save(); ctx.globalAlpha = ai;
@@ -421,12 +423,20 @@
     const av = prog(t, E + 0.25, E + 0.6);
     if (seg && av > 0) {
       const hl = ev.highlight;
-      arabicLine(ctx, P, { ...seg, end: ev.marker ? seg.end : false }, W / 2, L.eArY, av, (j) => (j === hl ? gold : C.ink));
+      arabicLine(ctx, P, { ...seg, end: ev.marker ? seg.end : false }, W / 2, arY, av, (j) => (j === hl ? gold : C.ink));
       const at = prog(t, E + 0.3, E + 0.65);
       ctx.save(); ctx.globalAlpha = at; font(ctx, `700 ${L.trSize}px ${DISPLAY}`); ctx.fillStyle = C.ink; ctx.textAlign = 'center';
-      wrap(ctx, ev.tr || seg.tr, L.trMaxW).slice(0, 3).forEach((ln, i) => ctx.fillText(ln, W / 2, L.eTrY + i * L.eTrLine));
+      const lines = wrap(ctx, ev.tr || seg.tr, L.trMaxW).slice(0, 3);
+      lines.forEach((ln, i) => ctx.fillText(ln, W / 2, trY + i * L.eTrLine));
       ctx.restore();
+      if (plain) {
+        const ar = prog(t, E + 0.45, E + 0.8), sur = (window.REEL_SURAHS || [])[(p.surah || 1) - 1];
+        const ref = ev.ref || [p.reciter && p.reciter.name, sur ? `${sur[2]} ${p.surah}:${seg.ayah}` : ''].filter(Boolean).join('  ·  ');
+        ctx.save(); ctx.globalAlpha = ar; font(ctx, `600 ${L.refSize * 1.25}px ${SANS}`); ctx.fillStyle = C.ref; ctx.textAlign = 'center';
+        ctx.fillText(ref, W / 2, trY + (lines.length - 1) * L.eTrLine + L.plainRefGap); ctx.restore();
+      }
     }
+    if (plain) { ctx.restore(); return; }
     // button
     const ab = prog(t, E + 0.4, E + 0.75);
     if (ab > 0) {
