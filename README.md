@@ -29,3 +29,7 @@ xdg-open index.html
 | **Save PNG** | Download the current canvas as a PNG |
 
 Drag anywhere on the canvas to draw. Touch is supported.
+
+## Also in this repo: Recitation Reel Studio
+
+[`reels/`](reels/) holds a separate tool for making 1080×1920 Quran-recitation reels in the "One good recitation from a different city" format, for any city or country. Open `reels/index.html`; see [reels/README.md](reels/README.md).

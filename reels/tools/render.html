@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Reel renderer</title>
+<script src="../assets/presets.js"></script>
+<script src="../assets/fonts.js"></script>
+<script src="../assets/flags.js"></script>
+<script src="../assets/quran/surahs.js"></script>
+<script src="../lib.js"></script>
+<script src="../engine.js"></script>
+</head>
+<body style="margin:0;background:#000">
+<canvas id="c" width="1080" height="1920"></canvas>
+<script>
+/* Driven by tools/render.mjs through Playwright. */
+(function () {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  let P = null, media = {};
+  async function img(url) { return url ? ReelLib.loadImage(url) : null; }
+  window.RENDER = {
+    async init(project, urls) {
+      await ReelEngine.loadFonts();
+      await ReelQuran.load(project.surah);
+      const [flag, city, icon, phone] = await Promise.all([
+        ReelLib.flagImage(project.city && project.city.flag), img(urls.city), img(urls.icon), img(urls.phone),
+      ]);
+      media = { flag, city, icon, phone };
+      P = ReelEngine.prepare(project, (n) => ReelQuran.get(n));
+      return { duration: P.duration, mainEnd: P.mainEnd };
+    },
+    async frame(t, frameUrl, quality) {
+      media.frame = frameUrl ? await ReelLib.loadImage(frameUrl) : null;
+      ReelEngine.draw(ctx, P, t, media);
+      const blob = await new Promise((r) => canvas.toBlob(r, quality === 'png' ? 'image/png' : 'image/jpeg', quality === 'png' ? undefined : 0.95));
+      const buf = new Uint8Array(await blob.arrayBuffer());
+      let s = ''; for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+      return btoa(s);
+    },
+  };
+})();
+</script>
+</body>
+</html>

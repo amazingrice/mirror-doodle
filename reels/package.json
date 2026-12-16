@@ -1,0 +1,18 @@
+{
+  "name": "recitation-reels",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Reel studio for 'One good recitation from a different city' style videos (1080x1920).",
+  "type": "module",
+  "scripts": {
+    "build-assets": "node tools/build-assets.mjs",
+    "render": "node tools/render.mjs"
+  },
+  "devDependencies": {
+    "@fontsource-variable/bricolage-grotesque": "^5.3.2",
+    "@fontsource-variable/inter": "^5.3.2",
+    "flag-icons": "^7.8.0",
+    "kfgqpc-uthmanic-script-hafs-regular": "^1.0.0",
+    "quran-json": "^3.1.2"
+  }
+}

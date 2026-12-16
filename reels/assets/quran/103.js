@@ -1,0 +1,2 @@
+/* generated - Uthmani text: King Fahd Complex via quran-json (CC BY-SA 4.0); English: Saheeh International */
+ReelQuran.add(103, [["وَٱلۡعَصۡرِ","By time"],["إِنَّ ٱلۡإِنسَٰنَ لَفِي خُسۡرٍ","Indeed, mankind is in loss"],["إِلَّا ٱلَّذِينَ ءَامَنُواْ وَعَمِلُواْ ٱلصَّـٰلِحَٰتِ وَتَوَاصَوۡاْ بِٱلۡحَقِّ وَتَوَاصَوۡاْ بِٱلصَّبۡرِ","Except for those who have believed and done righteous deeds and advised each other to truth and advised each other to patience"]]);

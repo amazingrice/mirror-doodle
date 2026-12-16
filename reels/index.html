@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recitation Reel Studio</title>
+<meta name="claude:search" content="A video editor for vertical Quran recitation reels in the style of &quot;One good recitation from a different city&quot;. You pick a city and country with its flag, add a recitation video, choose verses, tap along to time each Arabic word, and export a 1080x1920 reel with word-by-word highlighting, English translation and an end card. It also writes the bilingual Instagram caption.">
+<link rel="stylesheet" href="studio.css">
+<script src="assets/presets.js"></script>
+<script src="assets/fonts.js"></script>
+<script src="assets/flags.js"></script>
+<script src="assets/quran/surahs.js"></script>
+<script src="lib.js"></script>
+<script src="engine.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="brandmark"><div class="dot">◐</div>Reel Studio <small>One good recitation from a different city</small></div>
+  <div class="spacer"></div>
+  <div class="group">
+    <select id="projectSelect" title="Your saved reels (stored in this browser)"></select>
+    <button id="btnNew" title="New reel for another city">+ New city</button>
+    <button id="btnOpen">Open…</button>
+    <button id="btnSave">Save .json</button>
+    <button id="btnExport" class="primary">Export video</button>
+  </div>
+</header>
+
+<main>
+  <section class="stage">
+    <div class="preview-wrap" id="previewWrap"><canvas id="preview" width="1080" height="1920"></canvas></div>
+    <div class="syncbar" id="syncBar">
+      <div class="next"><div class="lbl" id="syncLbl">Next word</div><div class="w" id="syncWord"></div></div>
+      <select id="syncSpeed" title="Playback speed while syncing">
+        <option value="1">1×</option><option value="0.75">0.75×</option><option value="0.5">0.5×</option>
+      </select>
+      <button id="syncUndo" title="Undo last tap (Backspace)">Undo</button>
+      <button id="syncStop" title="Stop (Esc)">Stop</button>
+      <button id="tapBtn" title="Tap at the start of each word (Space)">TAP</button>
+    </div>
+    <div class="transport">
+      <button id="play" title="Play / pause (K)">▶</button>
+      <span id="time">0:00.0 / 0:00.0</span>
+      <canvas id="timeline" height="88"></canvas>
+    </div>
+  </section>
+
+  <aside class="panel" id="panel">
+    <details class="sec" open>
+      <summary><span class="n">1</span>City &amp; country<span class="badge" id="bCity"></span></summary>
+      <div class="body">
+        <label class="f">Quick pick
+          <select id="presetSelect"><option value="">Choose a city…</option></select>
+        </label>
+        <div class="row">
+          <label class="f">City<input type="text" data-k="city.name"></label>
+          <label class="f">Country<input type="text" data-k="city.country"></label>
+        </div>
+        <div class="row">
+          <label class="f">City (Arabic)<input type="text" class="ar" data-k="city.nameAr"></label>
+          <label class="f">Country (Arabic)<input type="text" class="ar" data-k="city.countryAr"></label>
+        </div>
+        <label class="f">Flag<select id="flagSelect" data-k="city.flag"></select></label>
+        <div class="file">
+          <div class="thumb" id="cityThumb"></div>
+          <div class="name" id="cityName">No photo: a skyline illustration is drawn instead</div>
+          <button class="small" data-pick="city">Photo…</button>
+          <button class="small ghost danger" data-clear="city">✕</button>
+        </div>
+      </div>
+    </details>
+
+    <details class="sec" open>
+      <summary><span class="n">2</span>Reciter<span class="badge" id="bReciter"></span></summary>
+      <div class="body">
+        <div class="row">
+          <label class="f">Name<input type="text" data-k="reciter.name" placeholder="Abdul Kabir"></label>
+          <label class="f">Name (Arabic)<input type="text" class="ar" data-k="reciter.nameAr" placeholder="عبد الكبير"></label>
+        </div>
+        <div class="row">
+          <label class="f">Instagram handle<input type="text" data-k="reciter.handle" placeholder="without @"></label>
+          <label class="f">Prayer<select data-k="prayer" id="prayerSelect"></select></label>
+        </div>
+        <label class="f">Riwāyah<select data-k="riwayah" id="riwayahSelect"></select></label>
+        <div class="row">
+          <label class="f">In the style of (optional)<input type="text" data-k="reciter.style" placeholder="Sheikh …"></label>
+          <label class="f">…in Arabic<input type="text" class="ar" data-k="reciter.styleAr" placeholder="الشيخ …"></label>
+        </div>
+      </div>
+    </details>
+
+    <details class="sec" open>
+      <summary><span class="n">3</span>Recitation video<span class="badge" id="bVideo"></span></summary>
+      <div class="body">
+        <div class="warnbox" id="videoWarn" hidden></div>
+        <div class="file">
+          <div class="thumb" id="videoThumb"></div>
+          <div class="name" id="videoName">No video yet. Drop one on the preview or choose a file.</div>
+          <button class="small primary" data-pick="video">Video…</button>
+        </div>
+        <div class="row">
+          <label class="f">Start at (s)<input type="number" step="0.05" min="0" data-k="video.in" data-num></label>
+          <label class="f">End at (s)<input type="number" step="0.05" min="0" data-k="video.out" data-num></label>
+        </div>
+        <div class="btns">
+          <button class="small" id="setIn">Start = playhead</button>
+          <button class="small" id="setOut">End = playhead</button>
+          <button class="small" id="autoOut">End after last word</button>
+        </div>
+        <label class="f">Zoom <input type="range" min="1" max="2.5" step="0.01" data-k="video.zoom" data-num></label>
+        <div class="row">
+          <label class="f">Pan left / right<input type="range" min="0" max="1" step="0.01" data-k="video.fx" data-num></label>
+          <label class="f">Pan up / down<input type="range" min="0" max="1" step="0.01" data-k="video.fy" data-num></label>
+        </div>
+        <div class="hint">Times on this page are seconds from the start point. The card is 16:9; vertical phone videos are cropped, so use pan/zoom to frame the imam.</div>
+      </div>
+    </details>
+
+    <details class="sec" open>
+      <summary><span class="n">4</span>Verses<span class="badge" id="bVerses"></span></summary>
+      <div class="body">
+        <label class="f">Surah<select id="surahSelect" data-k="surah" data-num></select></label>
+        <div class="row">
+          <label class="f">From ayah<input type="number" min="1" data-k="ayahFrom" data-num></label>
+          <label class="f">To ayah<input type="number" min="1" data-k="ayahTo" data-num></label>
+        </div>
+        <div class="btns">
+          <button class="small primary" id="buildSegs">Build lines from these verses</button>
+        </div>
+        <div class="row">
+          <label class="f">Translation credit<input type="text" data-k="translationSource"></label>
+          <label class="f">Reference line<input type="text" data-k="refLine" placeholder="auto: Al-Kahf 79–81"></label>
+        </div>
+        <div class="hint">Lines are split to fit the screen, and the English is pre-filled from Saheeh International. Edit each line's English to match its Arabic, or paste your preferred translation.</div>
+      </div>
+    </details>
+
+    <details class="sec" open>
+      <summary><span class="n">5</span>Lines &amp; word sync<span class="badge" id="bSync"></span></summary>
+      <div class="body">
+        <div class="btns">
+          <button class="gold" id="syncAll">▶ Tap-sync all words</button>
+          <label class="f inline">Tap delay <input type="number" step="0.01" min="0" max="0.5" id="latency" style="width:72px"> s</label>
+        </div>
+        <div class="hint">Press <span class="kbd">Space</span> (or the big TAP button) at the <b>start</b> of each word as you hear it. <span class="kbd">Backspace</span> undoes, <span class="kbd">Esc</span> stops. Repeated passages: duplicate a line with ⧉ and change its word range. Click a word to jump there.</div>
+        <div id="segList" style="display:grid;gap:8px"></div>
+        <div class="btns"><button class="small" id="addSeg">+ Add line</button></div>
+      </div>
+    </details>
+
+    <details class="sec">
+      <summary><span class="n">6</span>Ending<span class="badge" id="bOutro"></span></summary>
+      <div class="body">
+        <label class="f inline"><input type="checkbox" data-k="outro.phone" data-bool> Show the "Find Qari … on {brand}" phone screen</label>
+        <div class="file">
+          <div class="thumb" id="phoneThumb"></div>
+          <div class="name" id="phoneName">App screenshot (portrait)</div>
+          <button class="small" data-pick="phone">Screenshot…</button>
+          <button class="small ghost danger" data-clear="phone">✕</button>
+        </div>
+        <label class="f">Phone title, line 1<input type="text" data-k="outro.phoneTitle.0"></label>
+        <label class="f">Phone title, line 2<input type="text" data-k="outro.phoneTitle.1"></label>
+        <div class="hint"><code>{reciter}</code> becomes the reciter's name and <code>{brand}</code> your app name (in your accent colour).</div>
+        <label class="f">End-card verse = line #<select id="endSegSelect"></select></label>
+        <div class="hint">Click a word below to highlight it in gold on the end card (click again to clear).</div>
+        <div class="chips" id="endChips"></div>
+        <label class="f">End-card English (optional override)<input type="text" data-k="outro.endVerse.tr"></label>
+      </div>
+    </details>
+
+    <details class="sec">
+      <summary><span class="n">7</span>Your brand<span class="badge" id="bBrand"></span></summary>
+      <div class="body">
+        <div class="row">
+          <label class="f">App / page name<input type="text" data-k="brand.name"></label>
+          <label class="f">Instagram tag<input type="text" data-k="brand.handle" placeholder="for the hashtag"></label>
+        </div>
+        <div class="row">
+          <label class="f">Button text<input type="text" data-k="brand.cta"></label>
+          <label class="f">Accent colour<input type="color" data-k="brand.color"></label>
+        </div>
+        <label class="f">Platforms line<input type="text" data-k="brand.platforms"></label>
+        <div class="file">
+          <div class="thumb" id="iconThumb"></div>
+          <div class="name" id="iconName">App icon (square). Default: your initial in gold</div>
+          <button class="small" data-pick="icon">Icon…</button>
+          <button class="small ghost danger" data-clear="icon">✕</button>
+        </div>
+        <div class="row">
+          <label class="f">Title line 1<input type="text" data-k="title.0"></label>
+          <label class="f">Title line 2<input type="text" data-k="title.1"></label>
+        </div>
+      </div>
+    </details>
+
+    <details class="sec">
+      <summary><span class="n">8</span>Instagram caption</summary>
+      <div class="body">
+        <label class="f">What happens in these verses (English, optional)<textarea data-k="summary.en" placeholder="al-Khidr explains to Musa the hidden wisdom behind…"></textarea></label>
+        <label class="f">…in Arabic (optional)<textarea class="ar" data-k="summary.ar"></textarea></label>
+        <label class="f">Extra hashtags<input type="text" data-k="extraTags" placeholder="#fajr #imam"></label>
+        <textarea id="caption" class="caption" readonly></textarea>
+        <div class="btns"><button class="small primary" id="copyCaption">Copy caption</button></div>
+      </div>
+    </details>
+
+    <details class="sec">
+      <summary><span class="n">9</span>Export</summary>
+      <div class="body">
+        <div class="hint"><b>Export video</b> records the reel in this browser in real time (about 1 minute for a 1-minute reel). Keep this tab in front while it records. Chrome and Safari save MP4; other browsers save WebM.</div>
+        <div class="hint"><b>Studio-quality MP4</b> (frame-perfect H.264 at 1080×1920): click <b>Save .json</b>, then run<br><code>node tools/render.mjs my-reel.json --video recitation.mp4</code><br>See the README.</div>
+        <label class="f inline"><input type="checkbox" id="safeZones"> Show Instagram safe zones in the preview</label>
+      </div>
+    </details>
+  </aside>
+</main>
+
+<div class="modal" id="exportModal">
+  <div class="box">
+    <h3 id="exTitle">Recording your reel…</h3>
+    <div class="bar"><i id="exBar"></i></div>
+    <div class="hint" id="exHint">Keep this tab open and in front until it finishes.</div>
+    <div class="btns"><button id="exSave" class="primary" hidden>Save video</button><button id="exCancel">Cancel</button></div>
+  </div>
+</div>
+<div class="modal" id="askModal">
+  <div class="box">
+    <h3 id="askMsg"></h3>
+    <div class="btns"><button id="askYes" class="primary">OK</button><button id="askNo">Cancel</button></div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+<input type="file" id="fileInput" hidden>
+<video id="video" playsinline preload="auto" hidden></video>
+<script src="projects/sample.js"></script>
+<script src="studio.js"></script>
+</body>
+</html>

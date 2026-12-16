@@ -1,0 +1,197 @@
+{
+ "version": 1,
+ "title": [
+  "One good recitation from",
+  "a different city."
+ ],
+ "city": {
+  "name": "Kabul",
+  "country": "Afghanistan",
+  "nameAr": "كابل",
+  "countryAr": "أفغانستان",
+  "flag": "af"
+ },
+ "reciter": {
+  "name": "Abdul Kabir",
+  "nameAr": "عبد الكبير",
+  "handle": "halaimuslim",
+  "style": "Sheikh Yasser Ad-Dossari",
+  "styleAr": "الشيخ ياسر الدوسري"
+ },
+ "riwayah": "hafs",
+ "prayer": "fajr",
+ "surah": 18,
+ "ayahFrom": 79,
+ "ayahTo": 81,
+ "translationSource": "The Clear Quran, Dr. Mustafa Khattab",
+ "summary": {
+  "en": "al-Khidr explains to Musa the hidden wisdom behind the ship he damaged and the boy. He returns to the word \"better\" three times.",
+  "ar": "الخضر يبيّن لموسى الحكمة الخفية وراء خرق السفينة وأمر الغلام. ويعود إلى كلمة «خيرًا» ثلاث مرات."
+ },
+ "segments": [
+  {
+   "ayah": 79,
+   "from": 1,
+   "to": 4,
+   "times": [
+    0.26,
+    1.06,
+    2.06,
+    3.03
+   ],
+   "tr": "As for the ship, it belonged to some poor people,"
+  },
+  {
+   "ayah": 79,
+   "from": 5,
+   "to": 10,
+   "times": [
+    4.26,
+    5.39,
+    5.66,
+    6.26,
+    7.23,
+    7.53
+   ],
+   "tr": "working at sea. So I intended to damage it,",
+   "start": 4.13
+  },
+  {
+   "ayah": 79,
+   "from": 11,
+   "to": 13,
+   "times": [
+    9.73,
+    10.39,
+    13.63
+   ],
+   "tr": "for there was a tyrant king ahead of them",
+   "start": 9.6
+  },
+  {
+   "ayah": 79,
+   "from": 14,
+   "to": 17,
+   "times": [
+    14.29,
+    15.83,
+    16.26,
+    17.33
+   ],
+   "tr": "who seizes every good ship by force.",
+   "start": 14.17
+  },
+  {
+   "ayah": 80,
+   "from": 1,
+   "to": 5,
+   "times": [
+    19.29,
+    20.09,
+    20.76,
+    21.73,
+    22.73
+   ],
+   "tr": "And as for the boy, his parents were true believers,",
+   "start": 19.13
+  },
+  {
+   "ayah": 80,
+   "from": 6,
+   "to": 9,
+   "times": [
+    23.36,
+    25.03,
+    26.29,
+    28.79
+   ],
+   "tr": "and we feared that he would pressure them into defiance",
+   "start": 23.2
+  },
+  {
+   "ayah": 80,
+   "from": 6,
+   "to": 10,
+   "times": [
+    31.43,
+    33.06,
+    34.63,
+    36.96,
+    38.23
+   ],
+   "tr": "and we feared that he would pressure them into defiance and disbelief.",
+   "start": 31.27
+  },
+  {
+   "ayah": 81,
+   "from": 1,
+   "to": 5,
+   "times": [
+    41.03,
+    42.16,
+    43.49,
+    44.86,
+    45.99
+   ],
+   "tr": "So we hoped that their Lord would give them another,",
+   "start": 40.9
+  },
+  {
+   "ayah": 81,
+   "from": 1,
+   "to": 7,
+   "times": [
+    47.83,
+    49.06,
+    50.76,
+    52.03,
+    53.09,
+    54.09,
+    55.09
+   ],
+   "tr": "So we hoped that their Lord would give them another, more virtuous",
+   "start": 47.7
+  },
+  {
+   "ayah": 81,
+   "from": 5,
+   "to": 9,
+   "times": [
+    57.29,
+    58.03,
+    58.83,
+    59.66,
+    61.86
+   ],
+   "tr": "another, more virtuous and caring in his place.",
+   "start": 57.17
+  }
+ ],
+ "video": {
+  "in": 0,
+  "out": 62.1,
+  "zoom": 1,
+  "fx": 0.5,
+  "fy": 0.5
+ },
+ "outro": {
+  "phone": true,
+  "phoneTitle": [
+   "Find Qari {reciter}",
+   "and more reciters like him on {brand}."
+  ],
+  "endVerse": {
+   "seg": 8,
+   "highlight": 4
+  },
+  "endHold": 2.6
+ },
+ "brand": {
+  "name": "Your App",
+  "color": "#d8a400",
+  "cta": "Try {brand} today",
+  "platforms": "Free on iOS · Android · Web",
+  "handle": "yourapp"
+ },
+ "media": {}
+}
