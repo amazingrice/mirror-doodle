@@ -4,6 +4,7 @@
 //   node tools/render.mjs projects/kabul.json --video kabul.mp4 [--out out/kabul.mp4]
 //        [--city city.jpg] [--icon icon.png] [--phone screenshot.png] [--fps 30] [--crf 16]
 //        [--frames 3,20,64 --png-dir out/stills]   (only write those stills)
+//        [--loudness -16 | off]   (two-pass loudness normalisation of the recitation, LUFS; default -16)
 //
 // Needs ffmpeg/ffprobe on PATH and Playwright's Chromium (npm i playwright && npx playwright install chromium).
 import fs from 'node:fs';
@@ -24,7 +25,7 @@ for (let i = 2; i < process.argv.length; i++) {
   else args._.push(a);
 }
 if (!args._[0]) {
-  console.log('usage: node tools/render.mjs <project.json> --video <file> [--out file.mp4] [--city img] [--icon img] [--phone img] [--fps 30] [--crf 16] [--frames t1,t2 --png-dir dir]');
+  console.log('usage: node tools/render.mjs <project.json> --video <file> [--out file.mp4] [--city img] [--icon img] [--phone img] [--fps 30] [--crf 16] [--loudness -16|off] [--frames t1,t2 --png-dir dir]');
   process.exit(1);
 }
 const projectPath = path.resolve(args._[0]);
@@ -109,8 +110,22 @@ const fade = 0.7;
 const ff = ['-v', 'error', '-y', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', String(fps), '-i', '-'];
 if (hasAudio) ff.push('-ss', String(vin), '-t', String(info.mainEnd + fade), '-i', files.video);
 else ff.push('-f', 'lavfi', '-t', String(info.duration), '-i', 'anullsrc=r=48000:cl=stereo');
+// loudness: phone recordings and mosque streams are often quiet. Measure the part that is used, then apply
+// one fixed gain (linear loudnorm) so the dynamics of the recitation are kept; true peak stays under -1.5 dBTP.
+let norm = '';
+const target = args.loudness === 'off' ? null : +(args.loudness || -16);
+if (hasAudio && target != null && Number.isFinite(target)) {
+  const m = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-ss', String(vin), '-t', String(info.mainEnd), '-i', files.video,
+    '-af', `loudnorm=I=${target}:TP=-1.5:LRA=20:print_format=json`, '-f', 'null', '-']).stderr.toString();
+  const j = m.match(/\{[^{}]*"input_i"[^{}]*\}/);
+  if (j) {
+    const v = JSON.parse(j[0]);
+    norm = `loudnorm=I=${target}:TP=-1.5:LRA=20:measured_I=${v.input_i}:measured_TP=${v.input_tp}:measured_LRA=${v.input_lra}:measured_thresh=${v.input_thresh}:offset=${v.target_offset}:linear=true,`;
+    console.log(`loudness ${(+v.input_i).toFixed(1)} LUFS -> ${target} LUFS (peak ${(+v.input_tp).toFixed(1)} dBTP)`);
+  }
+}
 ff.push('-filter_complex', hasAudio
-  ? `[1:a]aresample=48000,afade=t=out:st=${info.mainEnd.toFixed(3)}:d=${fade},apad=whole_dur=${info.duration.toFixed(3)}[a]`
+  ? `[1:a]${norm}aresample=48000,afade=t=out:st=${info.mainEnd.toFixed(3)}:d=${fade},apad=whole_dur=${info.duration.toFixed(3)}[a]`
   : '[1:a]anull[a]');
 ff.push('-map', '0:v', '-map', '[a]', '-t', info.duration.toFixed(3),
   '-c:v', 'libx264', '-preset', args.preset || 'slow', '-crf', String(args.crf || 16), '-pix_fmt', 'yuv420p', '-profile:v', 'high',

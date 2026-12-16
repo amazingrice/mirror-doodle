@@ -71,12 +71,19 @@
       const words = seg.text ? seg.text.split(/\s+/) : window.ReelQuran.words(p.surah, seg.ayah);
       quoteAr = words.join(' ').replace(/ٗ/g, 'ً').replace(/ٞ/g, 'ٌ').replace(/ٖ/g, 'ٍ').replace(/ۡ/g, 'ْ');
     }
+    // "Qari" by default; reciter.title / titleAr override it, title: false drops it.
+    // With city.place (a mosque), say where he leads rather than where he is from.
+    const noTitle = r.title === false || String(r.title || '').trim() === '-';
+    const title = noTitle ? '' : `${String(r.title || '').trim() || 'Qari'} `;
+    const titleAr = noTitle ? '' : `${String(r.titleAr || '').trim() || 'القارئ'} `;
+    const where = c.place ? ` at ${c.place}, ${c.name || ''}` : ` from ${c.name || ''}`;
+    const whereAr = c.place ? ` في ${c.placeAr || c.place} ب${cityAr}` : ` من ${cityAr}`;
     const lead = pr.en
-      ? `${r.title === false ? '' : 'Qari '}${r.name || ''} from ${c.name || ''}, leading ${pr.en} prayer in the reading of ${riw.en}`
-      : `${r.title === false ? '' : 'Qari '}${r.name || ''} from ${c.name || ''}, reciting in the reading of ${riw.en}`;
+      ? `${title}${r.name || ''}${c.place ? ` leading ${pr.en} prayer${where},` : `${where}, leading ${pr.en} prayer`} in the reading of ${riw.en}`
+      : `${title}${r.name || ''}${where}, reciting in the reading of ${riw.en}`;
     const leadAr = pr.ar
-      ? `القارئ ${nameAr} من ${cityAr}، يؤم المصلين في صلاة ${pr.ar}، برواية ${riw.ar}`
-      : `القارئ ${nameAr} من ${cityAr}، يتلو برواية ${riw.ar}`;
+      ? `${titleAr}${nameAr}${c.place ? ` يؤم المصلين في صلاة ${pr.ar}${whereAr}،` : `${whereAr}، يؤم المصلين في صلاة ${pr.ar}،`} برواية ${riw.ar}`
+      : `${titleAr}${nameAr}${whereAr}، يتلو برواية ${riw.ar}`;
     const style = r.style ? `, recited in the style of ${r.style}` : '';
     const styleAr = r.styleAr ? `، على طريقة ${r.styleAr}` : '';
     const sumEn = (p.summary && p.summary.en) ? `From Surah ${sur[2]}: ${p.summary.en}` : `From Surah ${sur[2]}, verses ${range}.`;

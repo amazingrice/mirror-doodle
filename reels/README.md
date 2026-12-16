@@ -55,6 +55,8 @@ node tools/render.mjs my-reel.json --video recitation.mp4 --out out/my-reel.mp4
 
 `my-reel.json` is the file from **Save .json**, and the images you added in the studio are inside it. Needs `ffmpeg` on your PATH.
 
+The renderer also brings the recitation to -16 LUFS with a single fixed gain, so the dynamics stay as recorded and the true peak stays under -1.5 dB. Mosque streams and phone recordings are often much quieter than that. Use `--loudness -14` for a different target, or `--loudness off` to keep the original level.
+
 ## Files
 
 | Path | What it is |
@@ -67,6 +69,7 @@ node tools/render.mjs my-reel.json --video recitation.mp4 --out out/my-reel.mp4
 | `assets/fonts.js`, `assets/flags.js` | embedded fonts and flags (generated) |
 | `projects/kabul.json` | the reference reel rebuilt as a project (timings measured from the original) |
 | `projects/dhaka.json` | a finished reel: Shamsul Haque, Al-Hashr 22–24 (auto-synced, brand-free ending, city photo included) |
+| `projects/cairo.json` | a finished reel: Sheikh Ahmed Gaafar leading ʿIshāʾ at Al-Azhar Mosque, Al-Ghashiyah 1–16 with the basmala (auto-synced, brand-free ending). The video isn't included. For the city chip, cut a still of the prayer hall from it: `ffmpeg -ss 3 -i azhar.mp4 -frames:v 1 -vf crop=440:271:250:0 chip.jpg`, then render with `--city chip.jpg` |
 | `tools/align.py` | auto-sync: word timings from the audio |
 | `tools/build-assets.mjs` | rebuilds `assets/` and `projects/sample.js` from `node_modules` |
 | `tools/render.mjs`, `tools/render.html` | the offline renderer |
@@ -79,6 +82,7 @@ After adding a city from a new country to `assets/presets.js`, run `node tools/b
 - The title font is Bricolage Grotesque, the closest open font to the original's commercial display face. Inter is used for the small labels.
 - The default brand is "Your App", with your initial as the icon. Put in your own name, icon and colours, or clear the name for a brand-free ending.
 - `credits` in the project file (one credit per line) is added to the caption, for example the original video's source and a photo licence.
+- For the caption, `reciter.title` / `titleAr` replace the default "Qari" / "القارئ" (for example "Sheikh" / "الشيخ"; `false` drops the title), and `city.place` / `placeAr` name the mosque ("leading Isha prayer at Al-Azhar Mosque, Cairo").
 
 ## Credits
 
